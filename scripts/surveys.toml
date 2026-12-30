@@ -1,0 +1,146 @@
+# Open surveys and pictures that `new` looks through. Boxes are west, south, east, north in degrees and rough: `fetch` finds out
+# whether there is really something. One entry more is one block more; nothing in the program knows any country.
+# `crs` and `kinds` of a laser go into the recipe as they stand: the system of files that do not name it, and the survey's own numbers for its kinds of points.
+# The licences are short notes, not read word for word by anybody here: read them yourself before you give a circuit away.
+
+[[laser]]   # a list of many surveys: outlines with the address of each one's Entwine tiles
+name = "United States, USGS 3DEP"
+box = [-180, 13, -64, 72]
+index = "https://raw.githubusercontent.com/hobuinc/usgs-lidar/master/boundaries/resources.geojson"
+licence = "public domain (US government work); name as source: USGS 3D Elevation Program"
+
+[[laser]]
+name = "City of Sao Paulo, 3D map (M3DC), flown 2017"
+box = [-46.83, -24.01, -46.36, -23.35]
+tiles = "https://ept-m3dc-pmsp.s3.sa-east-1.amazonaws.com/ept.json"
+licence = "GPL-3.0 as listed at registry.opendata.aws/pmsp-lidar; the city names none itself: ask before giving it away"
+
+[[laser]]   # a server that knows which files lie in a box: `field` is where each answer keeps its file's address
+name = "France, IGN LiDAR HD"
+box = [-5.2, 41.3, 9.6, 51.1]
+files = "https://data.geopf.fr/wfs/ows?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=IGNF_LIDAR-HD_METADONNEE:metadata&OUTPUTFORMAT=application/json&COUNT=60&BBOX={south},{west},{north},{east},urn:ogc:def:crs:EPSG::4326"
+field = "url_npl"
+licence = "Licence Ouverte 2.0, name IGN"
+
+# By hand: load the files of the place into a folder and write  [laser]  folder = ".."  into the recipe.
+[[laser]]
+name = "England, Environment Agency LIDAR"
+box = [-6.5, 49.8, 1.9, 55.9]
+by_hand = "https://environment.data.gov.uk/survey (National LIDAR Programme, point cloud .laz)"
+licence = "Open Government Licence 3.0"
+
+[[laser]]
+name = "Spain, PNOA-LiDAR"
+box = [-9.4, 35.9, 4.4, 43.9]
+by_hand = "https://centrodedescargas.cnig.es (LiDAR, .laz, with colours)"
+licence = "CC BY 4.0, name IGN/CNIG"
+
+[[laser]]
+name = "Netherlands, AHN"
+box = [3.3, 50.7, 7.3, 53.6]
+by_hand = "https://www.ahn.nl/dataroom (point cloud .laz)"
+licence = "CC BY 4.0"
+
+[[laser]]
+name = "Switzerland, swissSURFACE3D"
+box = [5.9, 45.8, 10.5, 47.9]
+by_hand = "https://www.swisstopo.admin.ch/en/height-model-swisssurface3d"
+licence = "free with the source named: swisstopo"
+
+[[laser]]   # squares of 1 km of 40 to 330 MB. Kind 20 is all that stands on the ground; 22 was a bridge until 2020 and is a stair to a cellar since
+name = "Germany, Bavaria, laser points (LDBV)"
+box = [8.9, 47.2, 13.9, 50.6]
+# For a long road in tiles (references/long.md), files by the whole km of their corner: laser "https://geodaten.bayern.de/odd_data/laser/{e}_{n}.laz"; terrain, 1 m, "https://download1.bayernwolke.de/a/dgm/dgm1/{e}_{n}.tif";
+# houses with their roofs, squares of 2 km, "https://download1.bayernwolke.de/a/lod2/citygml/{e}_{n}.gml". Same licence.
+by_hand = "https://geodaten.bayern.de/odd_data/laser/EEE_NNNN.laz (whole km east and north in EPSG:25832; or POST a polygon to https://geoservices.bayern.de/services/poly2metalink/metalink/laser for the list)"
+crs = "EPSG:25832"
+kinds = { 20 = "object", 22 = "object" }
+licence = "CC BY 4.0, name Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, and say that the data were changed"
+
+[[laser]]
+name = "Many surveys all over the world, OpenTopography"
+box = [-180, -90, 180, 90]
+by_hand = "https://portal.opentopography.org/datasets"
+licence = "each its own"
+
+[[heights]]   # a terrain model on a map server that tells the height at places one names, for where no laser points are to be had
+name = "Belgium, Wallonia, terrain model 2021-2022 (SPW)"
+box = [2.8, 49.4, 6.5, 50.9]
+ask = "https://geoservices.wallonie.be/arcgis/rest/services/RELIEF/WALLONIE_MNT_2021_2022/MapServer"
+licence = "CC BY 4.0, name Service public de Wallonie (SPW)"
+
+[[heights]]
+name = "United States, USGS 3DEP elevation"
+box = [-180, 13, -64, 72]
+ask = "https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer"
+licence = "public domain (US government work); name as source: USGS 3D Elevation Program"
+
+[[photo]]
+name = "Belgium, Wallonia, orthophotos summer 2023 (SPW)"
+box = [2.8, 49.4, 6.5, 50.9]
+wms = "https://geoservices.wallonie.be/geoserver/inspire_oi/ows"
+layer = "OI.OrthoimageCoverage.2023_ETE"
+cell_m = 0.25
+licence = "CC BY 4.0, name Service public de Wallonie (SPW)"
+
+[[photo]]
+name = "United States, USGS imagery"
+box = [-125, 24, -66, 50]
+wms = "https://basemap.nationalmap.gov/arcgis/services/USGSImageryOnly/MapServer/WMSServer"
+layer = "0"
+cell_m = 0.6
+licence = "public domain (US government work); name as source: USGS National Map"
+
+[[photo]]
+name = "France, IGN BD ORTHO"
+box = [-5.2, 41.3, 9.6, 51.1]
+wms = "https://data.geopf.fr/wms-r"
+layer = "ORTHOIMAGERY.ORTHOPHOTOS"
+cell_m = 0.25
+licence = "Licence Ouverte 2.0, name IGN"
+
+[[photo]]
+name = "Spain, PNOA"
+box = [-9.4, 35.9, 4.4, 43.9]
+wms = "https://www.ign.es/wms-inspire/pnoa-ma"
+layer = "OI.OrthoimageCoverage"
+cell_m = 0.25
+licence = "CC BY 4.0, name PNOA, scne.es"
+
+[[photo]]
+name = "Netherlands, Luchtfoto"
+box = [3.3, 50.7, 7.3, 53.6]
+wms = "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0"
+layer = "Actueel_orthoHR"
+cell_m = 0.25
+licence = "CC BY 4.0, name Beeldmateriaal.nl"
+
+[[photo]]
+name = "Switzerland, SWISSIMAGE"
+box = [5.9, 45.8, 10.5, 47.9]
+wms = "https://wms.geo.admin.ch/"
+layer = "ch.swisstopo.swissimage"
+cell_m = 0.25
+licence = "free with the source named: swisstopo"
+
+[[photo]]
+name = "Germany, Bavaria, DOP20 (LDBV)"
+box = [8.9, 47.2, 13.9, 50.6]
+wms = "https://geoservices.bayern.de/od/wms/dop/v1/dop20"
+layer = "by_dop20c"
+cell_m = 0.2
+licence = "CC BY 4.0, name Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, and say that the data were changed"
+
+[[photo]]
+name = "Australia, New South Wales, NSW Imagery (10 cm in towns, coarser elsewhere)"
+box = [140.9, -37.6, 153.7, -28.1]
+wms = "https://maps.six.nsw.gov.au/arcgis/services/public/NSW_Imagery/MapServer/WMSServer"
+layer = "0"
+cell_m = 0.1
+licence = "CC BY, (c) State of New South Wales (Spatial Services); its page in the state's list says so, the service names pictures of others too: look whose the piece is"
+
+[[photo]]
+name = "South America, CBERS-4A (points of 2 m)"
+box = [-82, -56, -34, 13]
+satellite = "cbers4a"
+licence = "CC BY 4.0, credit INPE"

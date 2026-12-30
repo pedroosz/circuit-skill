@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Circuit</title>
+<style>
+  :root { --bg: #15181b; --pane: #1f2428; --line: #343b41; --text: #e8ebed; --soft: #9aa5ad; --mark: #ffb020; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; overflow: hidden; }
+  body { display: grid; grid-template-columns: 330px 1fr; }
+  #side { background: var(--pane); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+  #side > section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 17px; margin: 0; } h2 { font-size: 13px; margin: 0 0 6px; color: var(--soft); font-weight: 600; }
+  p { margin: 4px 0; color: var(--soft); }
+  button, select, input { font: inherit; color: var(--text); background: #2a3036; border: 1px solid #454e55; border-radius: 5px; padding: 4px 9px; }
+  button:hover, select:hover { border-color: #75818a; } button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
+  button.on { background: #4a3a14; border-color: var(--mark); } button.main { background: var(--mark); color: #1b1400; border-color: var(--mark); font-weight: 600; }
+  input[type=number] { width: 84px; } input[type=checkbox] { accent-color: var(--mark); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+  .row label { display: inline-flex; gap: 5px; align-items: center; }
+  .swatch { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
+  #weakbox { flex: 1; min-height: 120px; overflow: auto; }
+  #weak { list-style: none; margin: 0; padding: 0; }
+  #weak li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; padding: 5px 2px; border-top: 1px solid var(--line); cursor: pointer; }
+  #weak li:hover, #weak li.here { background: #2a3036; } #weak li.done span { color: #6d777e; text-decoration: line-through; }
+  #weak b { color: var(--mark); font-weight: 600; }
+  #view { position: relative; min-width: 0; } canvas { display: block; width: 100%; height: 100%; cursor: grab; } canvas.add { cursor: crosshair; }
+  #hint { position: absolute; left: 12px; bottom: 12px; background: #15181be0; padding: 5px 10px; border-radius: 5px; pointer-events: none; max-width: calc(100% - 24px); }
+</style>
+<div id="side">
+  <section><h1 id="name"></h1><p id="facts"></p>
+    <div class="row"><button class="main" id="save">Save corrections</button><button id="undo" title="Ctrl Z">Undo</button><button id="drop">Forget all</button></div>
+    <p id="saved"></p></section>
+  <section id="chosen"></section>
+  <section><h2>Draw something new</h2><div class="row" id="adds"></div></section>
+  <section><h2>Show</h2><div class="row" id="layers"></div></section>
+  <section id="weakbox"><h2 id="weakhead"></h2><ul id="weak"></ul></section>
+</div>
+<div id="view"><canvas id="c" tabindex="0" aria-label="The circuit from above"></canvas><div id="hint"></div></div>
+<script>
+"use strict";
+const D = /*DATA*/null;
+const $ = id => document.getElementById(id), copy = v => JSON.parse(JSON.stringify(v));
+const KINDS = { Asphalt: "#7fb0ff", Paint: "#2fe0a0", Concrete: "#e8e8e8", Gravel: "#ffc878", Grass: "#b8ff30", RedEarth: "#ff8a50" };
+const COLOURS = ["blue", "red", "green", "yellow", "white", "grey"];
+const WALLS = { Concrete: "wall", Steel: "steel rail", TyreWall: "tyres", Fence: "high fence", PostRail: "wooden rail" };
+const LOOKS = ["hall", "house", "stand", "tower", "roof"];
+const NAMES = { areas: "Ground", walls: "Wall or fence", houses: "Building", trees: "Tree", pit: "Pit lane", node: "Road" };
+const LAYERS = { picture: ["Picture", "#888"], edges: ["Edges", "#00e0ff"], areas: ["Ground", "#7fb0ff"], walls: ["Walls", "#ff50ff"], houses: ["Buildings", "#ffa020"], trees: ["Trees", "#50e050"], pit: ["Pit lane", "#ffffff"], weak: ["Weak places", "#ffb020"] };
+const KEY = "circuit " + D.found.id;
+let S = pick(D.now), first = JSON.stringify(S), past = [], chosen = null, adding = null, hold = null, drag = null;
+const shown = Object.fromEntries(Object.keys(LAYERS).map(k => [k, true]));
+const canvas = $("c"), g = canvas.getContext("2d"), image = new Image();
+let Z = 1, X = 0, Y = 0, W = 0, H = 0, dirty = true;
+
+function pick(t) { return copy({ nodes: t.nodes, areas: t.areas, walls: t.walls, houses: t.houses, trees: t.trees, pit: t.pit, done: t.done || [] }); }
+const keep = () => { past.push(JSON.stringify(S)); if (past.length > 200) past.shift(); };
+function changed() { try { localStorage.setItem(KEY, JSON.stringify({ from: first.length, s: S })); } catch (e) { } dirty = true; count(); }
+
+// --- places ---
+const sx = x => (x - X) * Z + W / 2, sy = y => (Y - y) * Z + H / 2, mx = x => (x - W / 2) / Z + X, my = y => Y - (y - H / 2) / Z;
+const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function edge(n, s) { const k = (s === "l" ? -1 : 1) * n[s]; return [n.at[0] + k * n.right[0], n.at[1] + k * n.right[1]]; }
+function toLine(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
+function inside(p, q) { let odd = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > p[1]) !== (q[j][1] > p[1]) && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) odd = !odd; return odd; }
+const size = q => Math.abs(q.reduce((s, a, i) => { const b = q[(i + 1) % q.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2);
+const closed = w => w === "areas" || w === "houses";
+const item = c => !c ? null : c.what === "node" ? S.nodes[c.k] : c.what === "pit" ? S.pit : S[c.what][c.k];
+
+// --- drawing ---
+function path(q, shut) { g.beginPath(); q.forEach((p, i) => i ? g.lineTo(sx(p[0]), sy(p[1])) : g.moveTo(sx(p[0]), sy(p[1]))); if (shut) g.closePath(); }
+function dot(p, r, fill, rim) { g.beginPath(); g.arc(sx(p[0]), sy(p[1]), r, 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (rim) { g.strokeStyle = rim; g.lineWidth = 1.5; g.stroke(); } }
+function paint() {
+  requestAnimationFrame(paint); if (!dirty) return; dirty = false;
+  const r = devicePixelRatio || 1; W = canvas.clientWidth; H = canvas.clientHeight;
+  if (canvas.width !== Math.round(W * r) || canvas.height !== Math.round(H * r)) { canvas.width = Math.round(W * r); canvas.height = Math.round(H * r); }
+  g.setTransform(r, 0, 0, r, 0, 0); g.fillStyle = "#15181b"; g.fillRect(0, 0, W, H); g.lineJoin = "round";
+  const [x0, y0, c, w, h] = D.found.above;
+  if (shown.picture && image.width) { g.imageSmoothingEnabled = Z < 14; g.drawImage(image, sx(x0), sy(y0), w * c * Z, h * c * Z); }
+  const seen = q => { let a = 1e9, b = -1e9, e = 1e9, f = -1e9; for (const p of q) { const x = sx(p[0]), y = sy(p[1]); a = Math.min(a, x); b = Math.max(b, x); e = Math.min(e, y); f = Math.max(f, y); } return b > 0 && a < W && f > 0 && e < H; };
+  if (shown.areas) for (let k = S.areas.length - 1; k >= 0; k--) { const a = S.areas[k]; if (!seen(a.points)) continue; path(a.points, true); g.fillStyle = KINDS[a.kind] + "30"; g.fill(); g.strokeStyle = KINDS[a.kind]; g.lineWidth = 1.5; g.stroke(); }
+  if (shown.houses) for (const a of S.houses) { if (!seen(a.points)) continue; path(a.points, true); g.fillStyle = "#ffa02028"; g.fill(); g.strokeStyle = "#ffa020"; g.lineWidth = 1.5; g.stroke(); if (Z > 2.5) { g.fillStyle = "#ffd090"; g.font = "11px system-ui"; g.fillText(a.look + " " + (a.to - a.from).toFixed(0) + " m", sx(a.points[0][0]) + 4, sy(a.points[0][1]) - 4); } }
+  if (shown.trees) { g.strokeStyle = "#50e050"; g.lineWidth = 1; for (const t of S.trees) { const x = sx(t.tree[0]), y = sy(t.tree[1]); if (x < -9 || y < -9 || x > W + 9 || y > H + 9) continue; g.beginPath(); g.arc(x, y, Math.max(1.5, t.tree[2] * .22 * Z), 0, 7); g.stroke(); } }
+  if (shown.walls) for (const a of S.walls) { if (!seen(a.points)) continue; path(a.points); g.strokeStyle = a.kind === "Fence" ? "#c080ff" : a.kind === "TyreWall" ? "#ff5080" : "#ff50ff"; g.lineWidth = 2; g.setLineDash(a.sure !== undefined && a.sure < .6 ? [6, 4] : []); g.stroke(); g.setLineDash([]); }
+  if (shown.pit && S.pit) { path(S.pit.points); g.strokeStyle = "#ffffff40"; g.lineWidth = Math.max(2, S.pit.width * Z); g.stroke(); g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.stroke(); }
+  if (shown.edges) for (const [s, col] of [["l", "#00e0ff"], ["r", "#ff5030"]]) {
+    const q = S.nodes.map(n => edge(n, s)); path(q, true); g.strokeStyle = col; g.lineWidth = 1.8; g.stroke();
+    S.nodes.forEach((n, i) => { if (!n["k" + s]) return; const a = q[(i + q.length - 1) % q.length], b = q[i], e = q[(i + 1) % q.length]; path([[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b, [(b[0] + e[0]) / 2, (b[1] + e[1]) / 2]]); g.strokeStyle = "#ffe040"; g.lineWidth = 5; g.globalAlpha = .75; g.stroke(); g.globalAlpha = 1; });
+    if (Z > 2) q.forEach((p, i) => dot(p, 3.2, S.nodes[i].sure[s === "l" ? 0 : 1] < .42 ? "#ff40ff" : col));
+  }
+  if (shown.edges) { g.fillStyle = "#fff"; g.font = "12px system-ui"; const step = Z > 3 ? 5 : Z > .8 ? 20 : 50; S.nodes.forEach((n, i) => { if (i % step === 0) g.fillText(Math.round(i * D.found.lap_m / S.nodes.length) + " m", sx(n.at[0]), sy(n.at[1])); }); const [a, b] = [edge(S.nodes[0], "l"), edge(S.nodes[0], "r")]; path([a, b]); g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke(); }
+  if (shown.weak) D.found.weak.forEach((w, i) => { if (!S.done.includes(w.say + w.from)) { g.beginPath(); g.arc(sx(w.at[0]), sy(w.at[1]), 13, 0, 7); g.strokeStyle = "#ffb020"; g.lineWidth = i === hold ? 4 : 2; g.stroke(); if (w.line) { g.beginPath(); for (const p of w.line) g.lineTo(sx(p[0]), sy(p[1])); g.setLineDash([3, 6]); g.stroke(); g.setLineDash([]); } } });
+  const t = item(chosen);
+  if (t) {
+    if (chosen.what === "node") { const m = S.nodes.length; for (let i = 0; i <= chosen.more; i++) for (const s of chosen.side) dot(edge(S.nodes[(chosen.k + i) % m], s), 6, "#ffb020", "#000"); }
+    else if (chosen.what === "trees") dot(t.tree, Math.max(7, t.tree[2] * .22 * Z), null, "#ffb020");
+    else { path(t.points, closed(chosen.what)); g.strokeStyle = "#ffb020"; g.lineWidth = 3; g.stroke(); t.points.forEach((p, i) => dot(p, i === chosen.p ? 7 : 4.5, i === chosen.p ? "#fff" : "#ffb020", "#000")); }
+  }
+  if (adding && adding.points.length) { path(adding.points); g.strokeStyle = "#ffb020"; g.lineWidth = 3; g.stroke(); adding.points.forEach(p => dot(p, 4, "#ffb020", "#000")); }
+}
+
+// --- finding what was clicked ---
+function under(p) {
+  const r = 9 / Z;
+  let best = null, d = r;
+  const t = item(chosen);
+  if (t && t.points) t.points.forEach((q, i) => { const e = near(q, p); if (e < d) { d = e; best = { ...chosen, p: i }; } });
+  if (best) return best;
+  if (shown.edges && Z > .8) S.nodes.forEach((n, k) => { for (const s of "lr") { const e = near(edge(n, s), p); if (e < d) { d = e; best = { what: "node", k, side: s, more: 0 }; } } });
+  if (best) return best;
+  const lines = (what, q, k, shut) => { for (let i = 0; i < q.length - (shut ? 0 : 1); i++) { const e = toLine(p, q[i], q[(i + 1) % q.length]); if (e < d) { d = e; best = { what, k, p: -1 }; } } };
+  if (shown.walls) S.walls.forEach((a, k) => lines("walls", a.points, k));
+  if (shown.pit && S.pit) lines("pit", S.pit.points, 0);
+  if (best) return best;
+  if (shown.trees) S.trees.forEach((a, k) => { const e = near(a.tree, p); if (e < Math.max(d, a.tree[2] * .2)) { d = Math.min(d, e); best = { what: "trees", k }; } });
+  if (best) return best;
+  let small = 1e12;
+  for (const w of ["houses", "areas"]) { if (shown[w]) S[w].forEach((a, k) => { const m = size(a.points); if (m < small && inside(p, a.points)) { small = m; best = { what: w, k, p: -1 }; } }); if (best) return best; }
+  return null;
+}
+
+// --- the hand ---
+canvas.addEventListener("pointerdown", e => {
+  const p = [mx(e.offsetX), my(e.offsetY)]; canvas.setPointerCapture(e.pointerId); canvas.focus();
+  if (e.button === 1 || e.button === 2) { drag = { pan: true, x: e.offsetX, y: e.offsetY, X, Y, moved: true }; return; }
+  if (adding) { drag = { pan: true, x: e.offsetX, y: e.offsetY, X, Y, add: p }; return; }
+  const u = under(p);
+  if (u && u.what === "node" && e.shiftKey && chosen && chosen.what === "node" && chosen.side === u.side) { const m = S.nodes.length, a = chosen.k, b = u.k, f = (b - a + m) % m; chosen = f <= m / 2 ? { ...chosen, more: f } : { ...chosen, k: b, more: (a - b + m) % m }; panel(); dirty = true; return; }
+  const same = u && chosen && u.what === chosen.what && u.k === chosen.k;
+  if (u && (u.what === "node" || (same && (u.p >= 0 || u.what === "trees")))) { chosen = u; drag = { u, p, before: JSON.stringify(S), was: copy(item(u)), all: u.what === "node" ? S.nodes.map(n => [n.l, n.r]) : null }; panel(); dirty = true; return; }
+  drag = { pan: true, x: e.offsetX, y: e.offsetY, X, Y, u };
+});
+canvas.addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (drag.pan) { if (Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) > 4) drag.moved = true; if (drag.moved) { X = drag.X - (e.offsetX - drag.x) / Z; Y = drag.Y + (e.offsetY - drag.y) / Z; dirty = true; } return; }
+  const p = [mx(e.offsetX), my(e.offsetY)], t = item(drag.u); drag.moved = true;
+  if (drag.u.what === "node") {
+    // Its neighbours come along, less and less: an edge has no corners.
+    const m = S.nodes.length, s = drag.u.side, sign = s === "l" ? -1 : 1, n = S.nodes[drag.u.k], by = sign * ((p[0] - drag.p[0]) * n.right[0] + (p[1] - drag.p[1]) * n.right[1]), far = +$("soft")?.value || 0;
+    for (let i = -far; i <= far; i++) { const k = (drag.u.k + i + m) % m, w = (1 + Math.cos(Math.PI * i / (far + 1))) / 2; S.nodes[k][s] = +Math.max(1, drag.all[k][s === "l" ? 0 : 1] + by * w).toFixed(2); }
+  } else if (drag.u.what === "trees") t.tree = [+p[0].toFixed(1), +p[1].toFixed(1), t.tree[2]];
+  else t.points[drag.u.p] = [+p[0].toFixed(1), +p[1].toFixed(1)];
+  dirty = true;
+});
+canvas.addEventListener("pointerup", e => {
+  const d = drag; drag = null; if (!d) return;
+  if (d.pan) {
+    if (d.moved) return;
+    if (d.add) { adding.points.push(d.add.map(v => +v.toFixed(1))); if (adding.what === "trees") finish(); dirty = true; hint(); return; }
+    chosen = d.u; panel(); dirty = true; return;
+  }
+  if (d.moved) { past.push(d.before); changed(); panel(); }
+});
+canvas.addEventListener("dblclick", e => {
+  if (adding) { adding.points.pop(); finish(); return; }
+  const t = item(chosen); if (!t || !t.points) return;
+  const p = [mx(e.offsetX), my(e.offsetY)]; let d = 12 / Z, at = -1; const n = t.points.length;
+  for (let i = 0; i < n - (closed(chosen.what) ? 0 : 1); i++) { const q = toLine(p, t.points[i], t.points[(i + 1) % n]); if (q < d) { d = q; at = i; } }
+  if (at >= 0) { keep(); t.points.splice(at + 1, 0, p.map(v => +v.toFixed(1))); chosen.p = at + 1; changed(); panel(); }
+});
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("wheel", e => { e.preventDefault(); const x = mx(e.offsetX), y = my(e.offsetY); Z = Math.max(.15, Math.min(60, Z * Math.exp(-e.deltaY * .0015))); X = x - (e.offsetX - W / 2) / Z; Y = y + (e.offsetY - H / 2) / Z; dirty = true; }, { passive: false });
+addEventListener("resize", () => dirty = true);
+addEventListener("keydown", e => {
+  if (/INPUT|SELECT/.test(e.target.tagName) && e.key !== "Escape") return;
+  if (e.key === "Escape") { adding = null; chosen = null; }
+  else if (e.key === "Enter" && adding) finish();
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { undo(); e.preventDefault(); }
+  else if (e.key === "Backspace" && adding) adding.points.pop();
+  else if (e.key === "Delete" || e.key === "Backspace") remove(!(chosen && chosen.p >= 0));
+  else if (e.key.toLowerCase() === "k" && chosen?.what === "node") kerb();
+  else if (e.key.toLowerCase() === "n") step(1);
+  else return;
+  dirty = true; panel(); hint();
+});
+function undo() { if (!past.length) return; S = JSON.parse(past.pop()); chosen = null; changed(); panel(); list(); }
+function remove(whole) { const t = item(chosen); if (!t || chosen.what === "node") return; keep(); const least = closed(chosen.what) ? 3 : 2; if (!whole && t.points && t.points.length > least) { t.points.splice(chosen.p, 1); chosen.p = -1; } else { if (chosen.what === "pit") S.pit = null; else S[chosen.what].splice(chosen.k, 1); chosen = null; } changed(); panel(); }
+function kerb() { keep(); const m = S.nodes.length, key = "k" + chosen.side, on = !S.nodes[chosen.k][key]; for (let i = 0; i <= chosen.more; i++) S.nodes[(chosen.k + i) % m][key] = on; changed(); panel(); }
+function finish() {
+  const a = adding, least = a.what === "trees" ? 1 : closed(a.what) ? 3 : 2; adding = null; canvas.classList.remove("add");
+  if (a.points.length >= least) {
+    keep(); const zs = S.nodes.map(n => [near(n.at, a.points[0]), n.z]).sort((p, q) => p[0] - q[0]), z = zs[0][1];
+    if (a.what === "pit") S.pit = { points: a.points, width: 6 };
+    else S[a.what].push(a.what === "areas" ? { kind: "Asphalt", points: a.points } : a.what === "walls" ? { kind: "Concrete", high: 1, points: a.points } : a.what === "houses" ? { look: "hall", from: z, to: z + 6, points: a.points } : { tree: [...a.points[0], 8] });
+    chosen = { what: a.what, k: a.what === "pit" ? 0 : S[a.what].length - 1, p: -1 }; changed();
+  }
+  panel(); hint(); dirty = true;
+}
+
+// --- the side ---
+function field(label, value, step, put) { const l = document.createElement("label"), i = document.createElement("input"); i.type = "number"; i.step = step; i.value = value; i.onchange = () => { if (i.value !== "" && isFinite(+i.value)) { keep(); put(+i.value); changed(); } }; l.append(label, i); return l; }
+function choice(label, options, value, put) { const l = document.createElement("label"), s = document.createElement("select"); for (const [v, name] of options) { const o = document.createElement("option"); o.value = v; o.textContent = name; s.append(o); } s.value = value; s.onchange = () => { keep(); put(s.value); changed(); panel(); }; l.append(label, s); return l; }
+function act(name, f, on) { const b = document.createElement("button"); b.textContent = name; b.onclick = f; if (on) b.className = "on"; return b; }
+let soft = 2;
+function panel() {
+  const box = $("chosen"); box.replaceChildren(); const t = item(chosen), h = document.createElement("h2"), row = document.createElement("div"), say = document.createElement("p"); row.className = "row";
+  h.textContent = t ? NAMES[chosen.what] : "Nothing chosen"; box.append(h, row, say);
+  if (!t) { say.textContent = "Click a line, a point or a tree. Points of the road's edge can be dragged at once."; return; }
+  if (chosen.what === "node") {
+    const n = S.nodes.length, all = [...Array(chosen.more + 1).keys()].map(i => S.nodes[(chosen.k + i) % n]);
+    h.textContent = `Road, ${chosen.side === "l" ? "left" : "right"} edge at ${Math.round(chosen.k * D.found.lap_m / n)} m` + (chosen.more ? `, ${chosen.more + 1} points` : "");
+    row.append(act("Kerb (K)", kerb, t["k" + chosen.side]), field("Height", t.z, .01, v => all.forEach(a => a.z = v)), field("Bank", t.bank, .1, v => all.forEach(a => a.bank = v)));
+    const l = document.createElement("label"), i = document.createElement("input"); i.type = "range"; i.min = 0; i.max = 8; i.value = soft; i.id = "soft"; i.oninput = () => soft = +i.value; l.append("Neighbours that come along", i); row.append(l);
+    say.textContent = `${(t.l + t.r).toFixed(1)} m wide. Shift and click another point of this edge takes all between them. Bank in degrees, more than 0 lifts the right.`;
+  } else {
+    if (chosen.what === "areas") { row.append(choice("", Object.keys(KINDS).map(k => [k, k === "RedEarth" ? "Earth" : k]), t.kind, v => t.kind = v)); if (t.kind === "Paint") row.append(choice("", COLOURS.map(k => [k, k]), t.colour || "blue", v => t.colour = v)); say.textContent = `${size(t.points).toFixed(0)} m². Lies on top of larger ones. To join the road it must reach under its edge.`; }
+    if (chosen.what === "walls") { row.append(choice("", Object.entries(WALLS), t.kind, v => t.kind = v)); say.textContent = t.high ? `The laser saw it ${t.high} m high.` : ""; }
+    if (chosen.what === "houses") { row.append(choice("", LOOKS.map(k => [k, k]), t.look, v => t.look = v), field("Foot", t.from, .5, v => t.from = v), field("Top", t.to, .5, v => t.to = v)); say.textContent = `${size(t.points).toFixed(0)} m², ${(t.to - t.from).toFixed(1)} m high.`; }
+    if (chosen.what === "trees") row.append(field("Height", t.tree[2], .5, v => t.tree[2] = v));
+    if (chosen.what === "pit") row.append(field("Width", t.width, .5, v => t.width = v));
+    row.append(act("Take away", () => remove(true)));
+    if (t.points) say.textContent += " Drag points; double click on the line makes a new one; Delete takes the white one away.";
+  }
+}
+function step(d) { const n = D.found.weak.length; if (!n) return; let i = hold === null ? -1 : hold; for (let k = 0; k < n; k++) { i = (i + d + n) % n; if (!S.done.includes(D.found.weak[i].say + D.found.weak[i].from)) break; } goto(i); }
+function goto(i) { hold = i; const w = D.found.weak[i]; X = w.at[0]; Y = w.at[1]; Z = Math.max(Z, w.what === "edge" || w.what === "kerb" ? 8 : 5); dirty = true; list(); document.querySelector("#weak li.here")?.scrollIntoView({ block: "nearest" }); }
+function list() {
+  const u = $("weak"); u.replaceChildren();
+  D.found.weak.forEach((w, i) => { const li = document.createElement("li"), c = document.createElement("input"), s = document.createElement("span"), b = document.createElement("b"), id = w.say + w.from; c.type = "checkbox"; c.title = "looked at"; c.checked = S.done.includes(id); if (c.checked) li.classList.add("done"); if (i === hold) li.classList.add("here"); c.onclick = e => { e.stopPropagation(); keep(); S.done = c.checked ? [...S.done, id] : S.done.filter(v => v !== id); changed(); list(); }; b.textContent = w.from + " m "; s.append(b, w.what + ". " + w.say); li.append(c, s); li.onclick = () => goto(i); u.append(li); });
+  $("weakhead").textContent = `${D.found.weak.filter(w => !S.done.includes(w.say + w.from)).length} places to look at (N: the next)`;
+}
+function hint() { $("hint").textContent = adding ? (adding.what === "trees" ? "Click where the tree stands. Esc: leave it." : "Click point after point. Enter or a double click ends it, Backspace takes one back, Esc leaves it.") : "Drag to move, wheel to come nearer. Ctrl Z takes back."; canvas.classList.toggle("add", !!adding); }
+
+// --- the corrections ---
+const anchor = (w, t) => w === "trees" ? t.slice(0, 2) : t.points[Math.floor(t.points.length / 2)];
+const plain = t => { const { was, ...rest } = t; return rest; };
+function fixes() {
+  const F = D.found, out = { circuit: F.id, edges: [], nodes: [], changed: [], gone: [], new: [], done: S.done };
+  S.nodes.forEach((n, k) => { const f = F.nodes[k], e = { at: f.at }; for (const s of "lr") if (n[s] !== f[s]) out.edges.push({ side: s, at: edge(f, s).map(v => +v.toFixed(2)), to: n[s] }); for (const key of ["z", "bank", "kl", "kr"]) if (n[key] !== f[key]) e[key] = n[key]; if (Object.keys(e).length > 1) out.nodes.push(e); });
+  for (const w of ["areas", "walls", "houses", "trees"]) {
+    const left = new Set();
+    for (const t of S[w]) { if (t.was === undefined) { out.new.push({ what: w, now: t }); continue; } left.add(t.was); const f = F[w][t.was]; if (JSON.stringify(plain(t)) !== JSON.stringify(w === "trees" ? { tree: f } : f)) out.changed.push({ what: w, at: anchor(w, f), now: plain(t) }); }
+    F[w].forEach((f, k) => { if (!left.has(k)) out.gone.push({ what: w, at: anchor(w, f) }); });
+  }
+  if (JSON.stringify(S.pit) !== JSON.stringify(F.pit)) out.pit = S.pit;
+  return out;
+}
+function count() { const f = fixes(), n = f.edges.length + f.nodes.length + f.changed.length + f.gone.length + f.new.length + ("pit" in f ? 1 : 0); $("saved").textContent = n ? `${n} corrections. This browser remembers them; the button gives the file.` : "Nothing corrected yet."; }
+$("save").onclick = () => { const f = fixes(), text = "{\n" + Object.entries(f).map(([k, v]) => ` ${JSON.stringify(k)}: ` + (Array.isArray(v) && v.length ? "[\n" + v.map(e => "  " + JSON.stringify(e)).join(",\n") + "\n ]" : JSON.stringify(v))).join(",\n") + "\n}\n", a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = D.file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); $("saved").textContent = `${D.file} is in your downloads: put it beside the recipe, then run write.`; };
+$("undo").onclick = undo;
+$("drop").onclick = () => { keep(); S = pick(D.now); chosen = null; changed(); panel(); list(); };
+for (const [w, name] of [["areas", "Ground"], ["walls", "Wall"], ["houses", "Building"], ["trees", "Tree"], ["pit", "Pit lane"]]) $("adds").append(act(name, () => { adding = { what: w, points: [] }; chosen = null; panel(); hint(); dirty = true; canvas.focus(); }));
+for (const [k, [name, col]] of Object.entries(LAYERS)) { const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("i"); i.type = "checkbox"; i.checked = true; i.onchange = () => { shown[k] = i.checked; dirty = true; }; s.className = "swatch"; s.style.background = col; l.append(i, s, name); $("layers").append(l); }
+
+// --- the beginning ---
+document.title = D.name; $("name").textContent = D.name; $("facts").textContent = `${D.found.lap_m} m, ${D.found.nodes.length} points, ${S.areas.length} pieces of ground, ${S.walls.length} walls, ${S.houses.length} buildings, ${S.trees.length} trees`;
+try { const k = JSON.parse(localStorage.getItem(KEY)); if (k && k.from === first.length) S = k.s; } catch (e) { }
+const xs = S.nodes.map(n => n.at[0]), ys = S.nodes.map(n => n.at[1]); X = (Math.min(...xs) + Math.max(...xs)) / 2; Y = (Math.min(...ys) + Math.max(...ys)) / 2;
+Z = Math.min(canvas.clientWidth / (Math.max(...xs) - Math.min(...xs) + 120), canvas.clientHeight / (Math.max(...ys) - Math.min(...ys) + 120));
+image.onload = () => dirty = true; image.src = D.picture; panel(); list(); count(); hint(); paint();
+</script>
+</html>

@@ -1,0 +1,7 @@
+(
+    id: "my_ring",
+    name: "My Ring",
+    say: "Short and round, with a hill.",
+    made_by: "Ana",
+    sources: [(what: "Drawn by hand", licence: "CC0")],
+)

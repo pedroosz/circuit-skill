@@ -1,0 +1,25 @@
+(
+    id: "my_ring", name: "My Ring",
+    roads: [(id: "main", closed: true, smooth_m: 20, smooth_height_m: 25, nodes: [
+        (pos: (   0,    0, 2.0), half_width: 5.5),
+        (pos: (  80,    0, 2.0), half_width: 5.5),
+        (pos: ( 160,    5, 2.5), half_width: 5.5, kerb_right: true),
+        (pos: ( 225,   45, 3.5), half_width: 5.0, bank_deg: 3, kerb_left: true),
+        (pos: ( 235,  115, 5.0), half_width: 5.0, bank_deg: 3, kerb_left: true),
+        (pos: ( 180,  165, 6.0), half_width: 5.0, kerb_right: true),
+        (pos: ( 100,  170, 6.0), half_width: 5.5),
+        (pos: (  20,  180, 5.0), half_width: 5.5),
+        (pos: ( -60,  165, 4.0), half_width: 5.0, kerb_right: true),
+        (pos: (-105,  100, 3.0), half_width: 5.0, bank_deg: 2, kerb_left: true),
+        (pos: ( -80,   25, 2.0), half_width: 5.0, kerb_left: true),
+    ])],
+    land: (
+        reach_m: 400, trees: 300, sectors: [3.5, 7.5],
+        areas: [
+            (id: "run-off", surface: Asphalt, shape: Band(side: Right, from: 3, to: 5, inner: 0, outer: 12)),
+            (id: "trap", surface: Gravel, shape: Band(side: Right, from: 8.5, to: 10, inner: 3, outer: 18)),
+        ],
+        barriers: [(kind: Steel, line: Along(side: Left, from: 10.5, to: 1.5, offset: 6))],
+        buildings: [(outline: [(20, 30), (60, 30), (60, 42), (20, 42)], from_m: 1, to_m: 8, look: "hall")],
+    ),
+)

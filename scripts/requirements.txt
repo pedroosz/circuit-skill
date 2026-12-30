@@ -1,0 +1,8 @@
+numpy
+scipy
+pillow
+pyproj
+laspy
+lazrs
+shapely>=2.1
+opencv-python-headless

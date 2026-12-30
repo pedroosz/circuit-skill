@@ -1,0 +1,21 @@
+(
+    name: "Backwards",
+    say: "The other way round, with a full stand at the start.",
+    made_from: "Race, by Ana",
+    reverse: true,
+    start: (100, 1),
+    grid: (slots: 10, first_m: 6, gap_m: 6, side_m: 2.5, pole: Right),
+    sectors: [(180, 165), (-105, 100)],
+    things: [
+        (model: "gantry", at: (100, 1), turn_deg: 90),
+        (model: "hut_timing", at: (100, -22), turn_deg: 0),
+        (model: "board_brake_100", at: (60, 10), turn_deg: 90),
+        (model: "marshal_post", at: (255, 125), turn_deg: 270),
+        (model: "tyre_stack_white", at: (-20, 13), solid: false),
+    ],
+    rows: [
+        (model: "stand_seats", line: [(110, -24), (190, -16)], faces: Left, back_m: 5),
+        (model: "fence_mesh", line: [(110, -16), (170, -13), (210, -2)], faces: Left),
+        (model: "tree_tall", line: [(-150, 40), (-160, 120)], step_m: 12),
+    ],
+)

@@ -1,0 +1,9 @@
+(
+    sources: [(what: "OpenStreetMap contributors", licence: "ODbL 1.0")],
+    buildings: [(outline: [(300, 60), (312, 60), (312, 70), (300, 70)], to_m: 9)],
+    roads: [(points: [(280, -80), (290, 40), (300, 220)], width_m: 6, surface: Asphalt)],
+    yards: [(outline: [(296, 80), (330, 80), (330, 110), (296, 110)], surface: Concrete)],
+    water: [[(-300, -90), (-220, -100), (-210, -40), (-290, -30)]],
+    woods: [[(-60, 230), (60, 230), (70, 300), (-50, 310)]],
+    trees: [(290, 130, 7)],
+)
