@@ -30,6 +30,7 @@ import beside  # noqa: E402
 import built  # noqa: E402
 import desk  # noqa: E402
 import far  # noqa: E402
+import fixes  # noqa: E402
 import follow  # noqa: E402
 import fronts  # noqa: E402
 import lay  # noqa: E402
@@ -126,6 +127,34 @@ along = [1190, 20]
     assert "colr is not known" in refused(strips.onto_map, ring(), recipe(t, words.replace('blocks = ["red", "yellow"]', 'colr = "red"')))
     assert "kind is one of" in refused(strips.onto_map, ring(), recipe(t, words.replace("TyreWall", "Tires")))
     print("strips: what was read off lies where it was read")
+
+
+def corrected(t):
+    """What was changed on the page counts, over the drawn file and over the strips; and it is found again by its place."""
+    trace = ring() | {"walls": [{"kind": "Steel", "points": [[0, 0], [5, 0], [9, 0]]}], "trees": [[50, 50, 6], [60, 50, 6]], "pit": None}
+    (t / "trace.json").write_text(json.dumps(trace))
+    square = lambda x: [[x, 0], [x + 9, 0], [x + 9, 9], [x, 9]]
+    (t / "r.drawn.json").write_text(json.dumps({"areas": [{"name": "bay", "kind": "Paint", "colour": "red", "strip": ["left", [191, 10], [185, 48], 1, 2]}, {"kind": "Concrete", "points": square(0)}, {"kind": "Gravel", "points": square(0)}],
+                                                "houses": [{"look": "hall", "height_m": 5, "points": square(40)}]}))
+    r = recipe(t, "lap_m = 1200\n[[kerb]]\nside = 'left'\nalong = [100, 140]\n", drawn="r.drawn.json") | {"corrections": t / "r.fix.json"}
+    r["corrections"].unlink(missing_ok=True)
+    now, _, lost, before = fixes.told(r, t)
+    assert not lost and [a["kind"] for a in now["areas"]] == ["Paint", "Concrete", "Gravel"] and now["walls"][0]["was"] == 0 and "was" not in now["areas"][0]
+    kerb = next(k for k, n in enumerate(before["nodes"]) if n["kl"])
+    at = lambda a: fixes.anchor("areas", a)
+    fix = {"edges": [{"side": "l", "at": fixes.edge(before["nodes"][0], "l"), "to": 7}], "nodes": [{"at": before["nodes"][kerb]["at"], "kl": False}],
+           "changed": [{"what": "areas", "at": at(before["areas"][0]), "kind": "Paint", "now": {"kind": "Asphalt"}}, {"what": "houses", "at": [49, 9], "kind": "hall", "now": {"height_m": 8}}],
+           "gone": [{"what": "areas", "at": at(before["areas"][2]), "kind": "Gravel"}, {"what": "trees", "at": [60.4, 50]}, {"what": "walls", "at": [500, 500]}],
+           "new": [{"what": "areas", "now": {"kind": "Grass", "points": square(80)}}], "pit": {"points": [[0, 0], [9, 0]], "width": 5}, "done": ["x"]}
+    r["corrections"].write_text(json.dumps(fix))
+    now, _, lost, again = fixes.told(r, t)
+    assert [a["kind"] for a in now["areas"]] == ["Grass", "Asphalt", "Concrete"], "of two on one spot the kind says which is meant, and what is new lies on top"
+    assert now["areas"][1]["strip"][0] == "left" and now["areas"][1]["name"] == "bay", "it stays a strip along the road"
+    assert now["houses"][0]["height_m"] == 8 and len(now["trees"]) == 1 and now["pit"]["width"] == 5 and now["done"] == ["x"] and lost == ["walls at [500, 500]"], (now["houses"], lost)
+    assert now["nodes"][0]["l"] == 7 and not now["nodes"][kerb]["kl"] and now["nodes"][kerb + 1]["kl"], "over the strips too"
+    assert again["nodes"][0]["l"] == 5 and again["nodes"][kerb]["kl"] and again["houses"][0]["height_m"] == 5, "the page can put it back"
+    r["corrections"].unlink()
+    print("corrected: what the page says is said last")
 
 
 def listed(t):
@@ -1430,7 +1459,7 @@ def held(t):
 
 def main(names=()):
     """All parts, or those that are named."""
-    parts = (read_off, listed, floors, walls_of_houses, ground, edges, asking, units, by_rows, kinds_of_points, hairpin, colours, gates, cuts, followed, wound, stood, repeated, rails, both_ways, grew, crossed, laid, tiles, held)
+    parts = (read_off, corrected, listed, floors, walls_of_houses, ground, edges, asking, units, by_rows, kinds_of_points, hairpin, colours, gates, cuts, followed, wound, stood, repeated, rails, both_ways, grew, crossed, laid, tiles, held)
     with tempfile.TemporaryDirectory(prefix="circuit-parts.") as t:
         for part in parts:
             if not names or part.__name__ in names:

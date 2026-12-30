@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 import strips
-from fixes import corrected, drawn
+from fixes import told
 from ground import Grid
 from sheets import sheets
 
@@ -17,9 +17,7 @@ WIDEST = 6000  # points of the picture; browsers draw larger ones badly
 
 
 def look(recipe, folder):
-    found = json.loads((folder / "trace.json").read_text())
-    now, lost = corrected(found, recipe["corrections"])
-    now, _ = drawn(now, recipe)
+    now, _, lost, before = told(recipe, folder)
     for what in lost:
         print(f"correction not used, nothing of that kind is there any more: {what}")
     Image.MAX_IMAGE_PIXELS = 600_000_000
@@ -29,14 +27,14 @@ def look(recipe, folder):
         im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
     buffer = io.BytesIO()
     im.save(buffer, "JPEG", quality=82, optimize=True)
-    data = {"name": recipe["name"], "file": recipe["corrections"].name, "found": found, "now": now,
+    data = {"name": recipe["name"], "file": recipe["corrections"].name, "recipe": recipe["file"].name, "before": before, "now": now,
             "picture": "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()}
     page = (Path(__file__).parent / "page.html").read_text()
     out = folder / "look.html"
     # "</" would end the script early.
     out.write_text(page.replace("/*DATA*/null", json.dumps(data).replace("</", "<\\/")))
-    print(f"{out} ({out.stat().st_size / 1e6:.0f} MB): open it in any browser. Its button gives {recipe['corrections'].name}; put that beside the recipe, then `write`.")
-    sheets(found, now, folder)
+    print(f"{out} ({out.stat().st_size / 1e6:.0f} MB): open it in any browser. `Save` there gives {recipe['corrections'].name}; put that beside the recipe, then `build`.")
+    sheets(before, now, folder)
     straight(recipe, folder, now)
 
 
@@ -47,7 +45,7 @@ def straight(recipe, folder, now):
         return
     grid, rgb = Grid(p["box"], float(p["step"]), float(p["cell"])), p["rgb"].astype("f4")
     way = strips.way_of(now["nodes"])
-    got, now = strips.read_off(recipe), strips.onto_map(now, recipe)
+    got = strips.read_off(recipe)
     lines = []
     if "rail" in got:
         lines = [(w["kind"], strips.SHOWN.get(w["kind"], "white"), w["points"]) for w in now["walls"]]

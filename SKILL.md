@@ -60,6 +60,7 @@ it changes the work.
 2. The road's edges first: where the drawn line lies beside the white one, an `[[edge]]`, then `trace` again. Everything beside the road is counted from its edge, so the road has to be right before the rest is read.
 3. Then `recipes/ID.strips.toml`: pit lane, run-off, gravel, paint, barriers, kerbs, each as `[metre of the lap, metres past the edge]`. `references/corrections.md`, "Read off the strips".
 4. `look` again draws it all over the photo. Compare, put right, until it lies on what one sees.
+5. `look` also makes `look.html`, a page for the person: it takes them through the doubtful places one by one and lets them correct by mouse. Give them its path when your own reading is done. What they save goes beside the recipe as `recipes/ID.fix.json` and counts over everything else: never write over it. Add to its lists only what they ask for. `references/corrections.md`, "The page".
 
 **The pit lane** is read off by itself, slowly: where it leaves the road, where it comes back, the line between it and the track, the pit wall, the garages' front. It is the place where most things lie close together.
 

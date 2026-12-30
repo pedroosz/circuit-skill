@@ -1,117 +1,267 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
 <title>Circuit</title>
 <style>
-  :root { --bg: #15181b; --pane: #1f2428; --line: #343b41; --text: #e8ebed; --soft: #9aa5ad; --mark: #ffb020; }
+  :root {
+    color-scheme: dark; --bg: #101112; --pane: #18191b; --up: #242629; --over: #2e3135; --hair: #ffffff14; --text: #ededee; --soft: #9c9fa4; --mark: #ffb31a;
+    --out: cubic-bezier(.23, 1, .32, 1); --lift: 0 0 0 1px #ffffff17, 0 1px 2px #0006, 0 8px 24px #0006;
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; overflow: hidden; }
-  body { display: grid; grid-template-columns: 330px 1fr; }
-  #side { background: var(--pane); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
-  #side > section { padding: 12px 14px; border-bottom: 1px solid var(--line); }
-  h1 { font-size: 17px; margin: 0; } h2 { font-size: 13px; margin: 0 0 6px; color: var(--soft); font-weight: 600; }
-  p { margin: 4px 0; color: var(--soft); }
-  button, select, input { font: inherit; color: var(--text); background: #2a3036; border: 1px solid #454e55; border-radius: 5px; padding: 4px 9px; }
-  button:hover, select:hover { border-color: #75818a; } button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--mark); outline-offset: 1px; }
-  button.on { background: #4a3a14; border-color: var(--mark); } button.main { background: var(--mark); color: #1b1400; border-color: var(--mark); font-weight: 600; }
-  input[type=number] { width: 84px; } input[type=checkbox] { accent-color: var(--mark); }
-  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
-  .row label { display: inline-flex; gap: 5px; align-items: center; }
-  .swatch { width: 11px; height: 11px; border-radius: 2px; display: inline-block; }
-  #weakbox { flex: 1; min-height: 120px; overflow: auto; }
-  #weak { list-style: none; margin: 0; padding: 0; }
-  #weak li { display: grid; grid-template-columns: 20px 1fr; gap: 6px; padding: 5px 2px; border-top: 1px solid var(--line); cursor: pointer; }
-  #weak li:hover, #weak li.here { background: #2a3036; } #weak li.done span { color: #6d777e; text-decoration: line-through; }
-  #weak b { color: var(--mark); font-weight: 600; }
-  #view { position: relative; min-width: 0; } canvas { display: block; width: 100%; height: 100%; cursor: grab; } canvas.add { cursor: crosshair; }
-  #hint { position: absolute; left: 12px; bottom: 12px; background: #15181be0; padding: 5px 10px; border-radius: 5px; pointer-events: none; max-width: calc(100% - 24px); }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 13px/1.45 system-ui, sans-serif; }
+  body { display: grid; grid-template-columns: 300px minmax(0, 1fr); user-select: none; -webkit-user-select: none; }
+  h2, p, ul { margin: 0; padding: 0; } h2 { font-size: 13px; font-weight: 600; } .soft { color: var(--soft); } [hidden] { display: none !important; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+  button, input { font: inherit; color: inherit; border: 0; border-radius: 6px; }
+  button { background: var(--up); padding: 5px 10px; min-height: 28px; font-weight: 500; touch-action: manipulation; transition: transform 140ms var(--out), background-color 120ms ease; }
+  button:active:not(:disabled) { transform: scale(.97); } button:disabled { opacity: .4; }
+  button.main { background: var(--text); color: #131415; } button.on { background: #3d4146; } button.quiet { background: none; color: var(--soft); }
+  @media (hover: hover) and (pointer: fine) { button:hover:not(:disabled, .main, .on) { background: var(--over); } button.quiet:hover { color: var(--text); } button.main:hover:not(:disabled) { background: #fff; } button.on:hover { background: #464a50; } }
+  :focus-visible { outline: 2px solid #8ab4ff; outline-offset: 1px; } canvas:focus-visible { outline-offset: -2px; }
+  kbd { font: 500 11px/1 system-ui, sans-serif; opacity: .55; margin-left: 6px; } #hint kbd { margin: 0; opacity: 1; color: var(--text); }
+  input[type=number] { width: 76px; padding: 4px 8px; background: var(--up); text-align: right; font-variant-numeric: tabular-nums; appearance: textfield; -moz-appearance: textfield; user-select: text; -webkit-user-select: text; } input::-webkit-inner-spin-button { display: none; }
+  input[type=checkbox], input[type=range] { accent-color: #d6d7d9; margin: 0; }
+
+  #side { background: var(--pane); box-shadow: 1px 0 var(--hair); display: flex; flex-direction: column; min-height: 0; }
+  #tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin: 10px; padding: 2px; border-radius: 8px; background: #0f1011; }
+  #tabs button { background: none; color: var(--soft); } #tabs button[aria-selected=true] { background: var(--up); color: var(--text); } #tabs span { margin-left: 6px; font-variant-numeric: tabular-nums; opacity: .6; }
+  #old, #card { padding: 6px 16px 14px; display: grid; gap: 10px; } #card > .main { width: 100%; } #card .row button:not(.quiet) { min-width: 64px; } #card .quiet { margin-left: auto; margin-right: -10px; }
+  #kinds { padding: 10px; border-top: 1px solid var(--hair); position: relative; } #kinds::after { content: ""; position: absolute; right: 22px; top: 50%; width: 6px; height: 6px; margin-top: -5px; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); pointer-events: none; }
+  select { font: inherit; font-weight: 500; color: inherit; width: 100%; min-height: 28px; padding: 4px 10px; border: 0; border-radius: 6px; background: var(--up); appearance: none; -webkit-appearance: none; }
+  .list { flex: 1; min-height: 60px; overflow: auto; list-style: none; padding: 0 6px 10px; scrollbar-width: thin; scrollbar-color: #44484d transparent; }
+  .list li { display: flex; align-items: center; border-radius: 6px; } .list .go { flex: 1; min-width: 0; display: grid; grid-template-columns: 52px 1fr 16px; gap: 10px; text-align: left; background: none; font-weight: 400; padding: 4px 8px; } .list .go:active { transform: none; }
+  .list li.here { background: var(--up); } @media (hover: hover) and (pointer: fine) { .list li:hover { background: #ffffff0a; } .list li.here:hover { background: var(--up); } .list button.go:hover:not(:disabled) { background: none; } }
+  .list .m { color: var(--soft); text-align: right; font-variant-numeric: tabular-nums; } .list .done { color: #6f7378; } .list .tick { color: #6f7378; } .list small { display: block; color: var(--soft); font-size: 12px; } .list p { padding: 6px 10px; color: var(--soft); }
+  #foot { padding: 10px; border-top: 1px solid var(--hair); display: grid; gap: 10px; } #saved { padding: 0 6px; color: var(--soft); user-select: text; -webkit-user-select: text; } #saved:empty { display: none; } #saved ol { margin: 4px 0 0; padding-left: 18px; } #saved code { color: var(--text); overflow-wrap: anywhere; }
+
+  #view { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) 72px; min-width: 0; min-height: 0; }
+  #map { position: relative; min-height: 0; overflow: hidden; } canvas { display: block; width: 100%; height: 100%; touch-action: none; } #c { cursor: grab; } #c.over { cursor: pointer; } #c.add { cursor: crosshair; } #c.pull { cursor: grabbing; }
+  #lap { background: var(--pane); box-shadow: 0 -1px var(--hair); cursor: pointer; }
+  .float { position: absolute; background: var(--pane); border-radius: 10px; box-shadow: var(--lift); }
+  #tools { left: 12px; top: 12px; max-width: calc(100% - 24px); } #tools > .row { padding: 4px; gap: 2px; } #tools button { background: none; display: inline-flex; align-items: center; gap: 6px; padding: 5px 8px; } #tools button.on { background: #3d4146; }
+  #tools svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; } #tools hr { width: 1px; height: 16px; border: 0; background: var(--hair); margin: 0 4px; }
+  #hint { padding: 7px 12px; border-top: 1px solid var(--hair); color: var(--soft); }
+  #tip { position: absolute; z-index: 1; top: 0; left: 0; padding: 4px 8px; border-radius: 6px; background: #303338; box-shadow: var(--lift); pointer-events: none; white-space: nowrap; }
+  #right { position: absolute; right: 12px; top: 12px; bottom: 12px; width: 256px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; pointer-events: none; } #right > * { position: static; pointer-events: auto; }
+  #chosen { padding: 8px 8px 12px 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow: auto; min-height: 0; scrollbar-width: thin; scrollbar-color: #44484d transparent; } #chosen > * { margin-right: 6px; } #chosen header { display: flex; justify-content: space-between; align-items: center; margin-right: 0; }
+  #chosen .field { display: grid; grid-template-columns: 1fr auto 12px; gap: 8px; align-items: center; } #chosen .wide { display: grid; gap: 6px; } #chosen .wide span { display: flex; justify-content: space-between; } #chosen output { color: var(--soft); font-variant-numeric: tabular-nums; }
+  .pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; margin-left: -8px; } .pick button { padding: 2px 8px; min-height: 26px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .pick button:not(.on) { background: none; } .pick i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 7px; }
+  .swatches { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 0; } .swatches button { padding: 0; min-height: 24px; text-align: center; } .swatches i { width: 14px; height: 14px; border-radius: 50%; margin: 0; vertical-align: middle; }
+  #layers { padding: 8px 14px; flex: none; } #layers summary { list-style: none; font-weight: 600; display: flex; justify-content: space-between; } #layers summary::-webkit-details-marker { display: none; } #layers summary::after { content: "+"; color: var(--soft); font-weight: 400; } #layers[open] summary::after { content: "\2212"; } #layers[open] summary { margin-bottom: 6px; }
+  #layers label, #layers div { display: grid; grid-template-columns: 14px 24px 1fr; gap: 8px; align-items: center; min-height: 23px; } #layers div { color: var(--soft); } #layers svg { width: 24px; height: 14px; display: block; }
+  dialog { background: var(--pane); color: var(--text); border: 0; border-radius: 12px; box-shadow: var(--lift); padding: 18px 20px; } dialog::backdrop { background: #0008; } dialog table { border-spacing: 0 7px; margin: 8px 0 12px; } dialog td:first-child { padding-right: 24px; color: var(--soft); white-space: nowrap; }
+
+  /* What opens at a click comes from where it belongs. What a key does is simply there. */
+  @media (prefers-reduced-motion: no-preference) {
+    #chosen { transform-origin: top right; transition: opacity 150ms var(--out), transform 150ms var(--out); } @starting-style { #chosen { opacity: 0; transform: scale(.97); } }
+    #tip { transition: opacity 125ms var(--out); } @starting-style { #tip { opacity: 0; } }
+    dialog[open] { transition: opacity 200ms var(--out), transform 200ms var(--out); } @starting-style { dialog[open] { opacity: 0; transform: scale(.96); } }
+    .atonce #chosen, .atonce #tip, .atonce dialog { transition: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { button:active:not(:disabled) { transform: none; } }
+  @media (max-width: 1300px) { #tools .word { display: none; } #tools .on .word { display: inline; } }
 </style>
+
 <div id="side">
-  <section><h1 id="name"></h1><p id="facts"></p>
-    <div class="row"><button class="main" id="save">Save corrections</button><button id="undo" title="Ctrl Z">Undo</button><button id="drop">Forget all</button></div>
-    <p id="saved"></p></section>
-  <section id="chosen"></section>
-  <section><h2>Draw something new</h2><div class="row" id="adds"></div></section>
-  <section><h2>Show</h2><div class="row" id="layers"></div></section>
-  <section id="weakbox"><h2 id="weakhead"></h2><ul id="weak"></ul></section>
+  <div id="old" hidden></div>
+  <div id="tabs" role="tablist"><button role="tab" id="tab-check"></button><button role="tab" id="tab-changes"></button></div>
+  <section id="card" aria-live="polite"></section>
+  <div id="kinds"><select id="filter" aria-label="Show"></select></div>
+  <ul id="stops" class="list"></ul>
+  <ul id="changes" class="list" hidden></ul>
+  <section id="foot"><div id="saved"></div><button id="save"></button></section>
 </div>
-<div id="view"><canvas id="c" tabindex="0" aria-label="The circuit from above"></canvas><div id="hint"></div></div>
+<div id="view">
+  <div id="map">
+    <canvas id="c" tabindex="0" aria-label="The circuit from above"></canvas>
+    <div id="tools" class="float"><div class="row" role="toolbar" aria-label="Tools"></div><div id="hint"></div></div>
+    <div id="right"><section id="chosen" class="float" hidden></section><i></i>
+      <details id="layers" class="float" open><summary>On the map</summary></details></div>
+  </div>
+  <canvas id="lap" aria-label="The lap from start to finish: its heights and the places to check"></canvas>
+</div>
+<div id="tip" hidden></div>
+<dialog id="help"><h2>Mouse and keys</h2><table></table><form method="dialog"><button>Close</button></form></dialog>
+
 <script>
 "use strict";
 const D = /*DATA*/null;
-const $ = id => document.getElementById(id), copy = v => JSON.parse(JSON.stringify(v));
-const KINDS = { Asphalt: "#7fb0ff", Paint: "#2fe0a0", Concrete: "#e8e8e8", Gravel: "#ffc878", Grass: "#b8ff30", RedEarth: "#ff8a50" };
-const COLOURS = ["blue", "red", "green", "yellow", "white", "grey"];
-const WALLS = { Concrete: "wall", Steel: "steel rail", TyreWall: "tyres", Fence: "high fence", PostRail: "wooden rail" };
-const LOOKS = ["hall", "house", "stand", "tower", "roof"];
-const NAMES = { areas: "Ground", walls: "Wall or fence", houses: "Building", trees: "Tree", pit: "Pit lane", node: "Road" };
-const LAYERS = { picture: ["Picture", "#888"], edges: ["Edges", "#00e0ff"], areas: ["Ground", "#7fb0ff"], walls: ["Walls", "#ff50ff"], houses: ["Buildings", "#ffa020"], trees: ["Trees", "#50e050"], pit: ["Pit lane", "#ffffff"], weak: ["Weak places", "#ffb020"] };
-const KEY = "circuit " + D.found.id;
-let S = pick(D.now), first = JSON.stringify(S), past = [], chosen = null, adding = null, hold = null, drag = null;
-const shown = Object.fromEntries(Object.keys(LAYERS).map(k => [k, true]));
-const canvas = $("c"), g = canvas.getContext("2d"), image = new Image();
-let Z = 1, X = 0, Y = 0, W = 0, H = 0, dirty = true;
+const B = D.before, LAP = B.lap_m, N = B.nodes.length, LISTS = ["areas", "walls", "houses", "trees"];
+const $ = id => document.getElementById(id), copy = v => JSON.parse(JSON.stringify(v)), mod = (a, n) => ((a % n) + n) % n;
+function el(tag, text, more) { const e = Object.assign(document.createElement(tag), more); if (Array.isArray(text)) e.append(...text); else if (text !== undefined) e.textContent = text; return e; }
+const button = (text, f, cls) => el("button", text, { onclick: f, className: cls || "", type: "button" }), key = k => el("kbd", k), row = (...a) => el("div", a, { className: "row" });
 
-function pick(t) { return copy({ nodes: t.nodes, areas: t.areas, walls: t.walls, houses: t.houses, trees: t.trees, pit: t.pit, done: t.done || [] }); }
-const keep = () => { past.push(JSON.stringify(S)); if (past.length > 200) past.shift(); };
-function changed() { try { localStorage.setItem(KEY, JSON.stringify({ from: first.length, s: S })); } catch (e) { } dirty = true; count(); }
+// --- names and colours ---
+const GROUND = { Asphalt: ["Asphalt", "#7fb0ff"], AsphaltRunoff: ["Run-off", "#a4c6ff"], AsphaltPale: ["Pale asphalt", "#c8dbff"], Concrete: ["Concrete", "#e8e8e8"], Gravel: ["Gravel", "#ffc878"], GravelPale: ["Pale gravel", "#ffe2b0"], RedEarth: ["Red earth", "#ff8a50"], PaleEarth: ["Pale earth", "#dca070"], Grass: ["Grass", "#a8f040"], DryGrass: ["Dry grass", "#d4e060"], GoldGrass: ["Golden grass", "#ecd050"], Paint: ["Paint", "#2fe0a0"] };
+const COLOURS = { blue: "#3070e0", light_blue: "#80c0f0", blue_green: "#208890", teal: "#20a898", red: "#d83030", green: "#30a040", yellow: "#f0d030", white: "#ffffff", grey: "#909090" };
+const WALLS = { Concrete: ["Concrete wall", "#ff50ff"], Steel: ["Steel rail", "#ff50ff"], TyreWall: ["Tyres", "#ff5090"], Fence: ["High fence", "#c080ff"], PostRail: ["Wooden rail", "#ff50ff"] };
+const LOOKS = { hall: ["Hall"], house: ["House"], stand: ["Stand"], tower: ["Tower"], roof: ["Open roof"] };
+const NAMES = { areas: "Ground", walls: "Wall", houses: "Building", trees: "Tree", pit: "Pit lane" };
+const named = (what, t) => (what === "areas" ? GROUND[t.kind]?.[0] || t.kind : what === "walls" ? WALLS[t.kind]?.[0] || t.kind : what === "houses" ? LOOKS[t.look]?.[0] || t.look : NAMES[what]);
+const LEFT = "#00e0ff", RIGHT = "#ff5a36", KERB = "#ffe040", DIM = "#ff40ff", HOUSE = "#ffa020", TREE = "#50e050", MARK = "#ffb31a";
+const shown = { picture: true, edges: true, areas: true, walls: true, houses: true, trees: true, pit: true, weak: true };
+
+// --- what there is now. A thing is never changed in place: `own` puts a copy there, so that a step back is only the old list ---
+const pick = t => ({ nodes: t.nodes, areas: t.areas, walls: t.walls, houses: t.houses, trees: t.trees, pit: t.pit, done: t.done || [] });
+const snap = () => { const o = { ...S, nodes: [...S.nodes], done: [...S.done] }; for (const w of LISTS) o[w] = [...S[w]]; return o; };
+let S = pick(D.now); S = snap();
+const opened = snap();
+let past = [], ahead = [], chosen = null, over = null, adding = null, hold = null, drag = null, soft = 2, bare = false, filter = "", tab = "check", last = { walls: "Steel", areas: "Asphalt", houses: "hall" };
+const canvas = $("c"), g = canvas.getContext("2d"), lap = $("lap"), image = new Image();
+let byKey = false, Z = 1, X = 0, Y = 0, W = 0, H = 0, dirty = true, flight = null, mouse = null;
+
+const keep = () => { past.push(snap()); if (past.length > 300) past.shift(); ahead = []; };
+const own = c => c.what === "node" ? (S.nodes[c.k] = { ...S.nodes[c.k] }) : c.what === "pit" ? (S.pit = copy(S.pit)) : (S[c.what][c.k] = copy(S[c.what][c.k]));
+const item = c => !c ? null : c.what === "node" ? S.nodes[c.k] : c.what === "pit" ? S.pit : S[c.what][c.k];
+function back(from, to) { if (!from.length) return; to.push(snap()); S = from.pop(); chosen = null; changed(); }
 
 // --- places ---
 const sx = x => (x - X) * Z + W / 2, sy = y => (Y - y) * Z + H / 2, mx = x => (x - W / 2) / Z + X, my = y => Y - (y - H / 2) / Z;
-const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), one = p => p.map(v => +v.toFixed(1));
 function edge(n, s) { const k = (s === "l" ? -1 : 1) * n[s]; return [n.at[0] + k * n.right[0], n.at[1] + k * n.right[1]]; }
 function toLine(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
 function inside(p, q) { let odd = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) if ((q[i][1] > p[1]) !== (q[j][1] > p[1]) && p[0] < (q[j][0] - q[i][0]) * (p[1] - q[i][1]) / (q[j][1] - q[i][1]) + q[i][0]) odd = !odd; return odd; }
 const size = q => Math.abs(q.reduce((s, a, i) => { const b = q[(i + 1) % q.length]; return s + a[0] * b[1] - b[0] * a[1]; }, 0) / 2);
+const long = q => q.slice(1).reduce((s, p, i) => s + near(p, q[i]), 0), centre = q => [0, 1].map(k => q.reduce((s, p) => s + p[k], 0) / q.length);
 const closed = w => w === "areas" || w === "houses";
-const item = c => !c ? null : c.what === "node" ? S.nodes[c.k] : c.what === "pit" ? S.pit : S[c.what][c.k];
+const metre = k => Math.round(k * LAP / N), nodeAt = m => mod(Math.round(m * N / LAP), N), metres = m => `${Math.round(m)} m`;
+function nearestNode(p) { let k = 0, d = 1e18; S.nodes.forEach((n, i) => { const e = (n.at[0] - p[0]) ** 2 + (n.at[1] - p[1]) ** 2; if (e < d) { d = e; k = i; } }); return k; }
 
-// --- drawing ---
-function path(q, shut) { g.beginPath(); q.forEach((p, i) => i ? g.lineTo(sx(p[0]), sy(p[1])) : g.moveTo(sx(p[0]), sy(p[1]))); if (shut) g.closePath(); }
-function dot(p, r, fill, rim) { g.beginPath(); g.arc(sx(p[0]), sy(p[1]), r, 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (rim) { g.strokeStyle = rim; g.lineWidth = 1.5; g.stroke(); } }
-function paint() {
-  requestAnimationFrame(paint); if (!dirty) return; dirty = false;
-  const r = devicePixelRatio || 1; W = canvas.clientWidth; H = canvas.clientHeight;
-  if (canvas.width !== Math.round(W * r) || canvas.height !== Math.round(H * r)) { canvas.width = Math.round(W * r); canvas.height = Math.round(H * r); }
-  g.setTransform(r, 0, 0, r, 0, 0); g.fillStyle = "#15181b"; g.fillRect(0, 0, W, H); g.lineJoin = "round";
-  const [x0, y0, c, w, h] = D.found.above;
-  if (shown.picture && image.width) { g.imageSmoothingEnabled = Z < 14; g.drawImage(image, sx(x0), sy(y0), w * c * Z, h * c * Z); }
-  const seen = q => { let a = 1e9, b = -1e9, e = 1e9, f = -1e9; for (const p of q) { const x = sx(p[0]), y = sy(p[1]); a = Math.min(a, x); b = Math.max(b, x); e = Math.min(e, y); f = Math.max(f, y); } return b > 0 && a < W && f > 0 && e < H; };
-  if (shown.areas) for (let k = S.areas.length - 1; k >= 0; k--) { const a = S.areas[k]; if (!seen(a.points)) continue; path(a.points, true); g.fillStyle = KINDS[a.kind] + "30"; g.fill(); g.strokeStyle = KINDS[a.kind]; g.lineWidth = 1.5; g.stroke(); }
-  if (shown.houses) for (const a of S.houses) { if (!seen(a.points)) continue; path(a.points, true); g.fillStyle = "#ffa02028"; g.fill(); g.strokeStyle = "#ffa020"; g.lineWidth = 1.5; g.stroke(); if (Z > 2.5) { g.fillStyle = "#ffd090"; g.font = "11px system-ui"; g.fillText(a.look + " " + (a.to - a.from).toFixed(0) + " m", sx(a.points[0][0]) + 4, sy(a.points[0][1]) - 4); } }
-  if (shown.trees) { g.strokeStyle = "#50e050"; g.lineWidth = 1; for (const t of S.trees) { const x = sx(t.tree[0]), y = sy(t.tree[1]); if (x < -9 || y < -9 || x > W + 9 || y > H + 9) continue; g.beginPath(); g.arc(x, y, Math.max(1.5, t.tree[2] * .22 * Z), 0, 7); g.stroke(); } }
-  if (shown.walls) for (const a of S.walls) { if (!seen(a.points)) continue; path(a.points); g.strokeStyle = a.kind === "Fence" ? "#c080ff" : a.kind === "TyreWall" ? "#ff5080" : "#ff50ff"; g.lineWidth = 2; g.setLineDash(a.sure !== undefined && a.sure < .6 ? [6, 4] : []); g.stroke(); g.setLineDash([]); }
-  if (shown.pit && S.pit) { path(S.pit.points); g.strokeStyle = "#ffffff40"; g.lineWidth = Math.max(2, S.pit.width * Z); g.stroke(); g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.stroke(); }
-  if (shown.edges) for (const [s, col] of [["l", "#00e0ff"], ["r", "#ff5030"]]) {
-    const q = S.nodes.map(n => edge(n, s)); path(q, true); g.strokeStyle = col; g.lineWidth = 1.8; g.stroke();
-    S.nodes.forEach((n, i) => { if (!n["k" + s]) return; const a = q[(i + q.length - 1) % q.length], b = q[i], e = q[(i + 1) % q.length]; path([[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b, [(b[0] + e[0]) / 2, (b[1] + e[1]) / 2]]); g.strokeStyle = "#ffe040"; g.lineWidth = 5; g.globalAlpha = .75; g.stroke(); g.globalAlpha = 1; });
-    if (Z > 2) q.forEach((p, i) => dot(p, 3.2, S.nodes[i].sure[s === "l" ? 0 : 1] < .42 ? "#ff40ff" : col));
-  }
-  if (shown.edges) { g.fillStyle = "#fff"; g.font = "12px system-ui"; const step = Z > 3 ? 5 : Z > .8 ? 20 : 50; S.nodes.forEach((n, i) => { if (i % step === 0) g.fillText(Math.round(i * D.found.lap_m / S.nodes.length) + " m", sx(n.at[0]), sy(n.at[1])); }); const [a, b] = [edge(S.nodes[0], "l"), edge(S.nodes[0], "r")]; path([a, b]); g.strokeStyle = "#fff"; g.lineWidth = 3; g.stroke(); }
-  if (shown.weak) D.found.weak.forEach((w, i) => { if (!S.done.includes(w.say + w.from)) { g.beginPath(); g.arc(sx(w.at[0]), sy(w.at[1]), 13, 0, 7); g.strokeStyle = "#ffb020"; g.lineWidth = i === hold ? 4 : 2; g.stroke(); if (w.line) { g.beginPath(); for (const p of w.line) g.lineTo(sx(p[0]), sy(p[1])); g.setLineDash([3, 6]); g.stroke(); g.setLineDash([]); } } });
-  const t = item(chosen);
-  if (t) {
-    if (chosen.what === "node") { const m = S.nodes.length; for (let i = 0; i <= chosen.more; i++) for (const s of chosen.side) dot(edge(S.nodes[(chosen.k + i) % m], s), 6, "#ffb020", "#000"); }
-    else if (chosen.what === "trees") dot(t.tree, Math.max(7, t.tree[2] * .22 * Z), null, "#ffb020");
-    else { path(t.points, closed(chosen.what)); g.strokeStyle = "#ffb020"; g.lineWidth = 3; g.stroke(); t.points.forEach((p, i) => dot(p, i === chosen.p ? 7 : 4.5, i === chosen.p ? "#fff" : "#ffb020", "#000")); }
-  }
-  if (adding && adding.points.length) { path(adding.points); g.strokeStyle = "#ffb020"; g.lineWidth = 3; g.stroke(); adding.points.forEach(p => dot(p, 4, "#ffb020", "#000")); }
+// --- the places to check: doubts about the road's edge that lie side by side are one stop ---
+const KIND = { edge: "Edge", kerb: "Kerb", height: "Height", wall: "Wall gap", walls: "Walls", ground: "Ground", building: "Roof", start: "Start line", pits: "Pit lane" };
+const ASK = { edge: "Is the line on the road's edge?", kerb: "Is there a kerb?", wall: "Does the wall go on here?", height: "Is the height right here?", building: "Is this a bridge or a roof?", ground: "Is every piece of ground right?" };
+const STOPS = [];
+for (const w of B.weak) {
+  const all = w.from === 0 && w.to === 0, id = w.say + w.from, side = /^left/.test(w.say) ? "l" : /^right/.test(w.say) ? "r" : "lr", to = w.to < w.from ? w.to + LAP : w.to;
+  const unsure = /^(left|right) edge: only \d+ % sure$/.test(w.say), before = unsure && STOPS.find(s => s.unsure && w.from <= s.to + 15 && Math.max(to, s.to) - s.from <= 70);
+  if (before) { before.to = Math.max(before.to, to); before.ids.push(id); if (!before.side.includes(side)) before.side = "lr"; before.at = B.nodes[nodeAt((before.from + before.to) / 2)].at; }
+  else STOPS.push({ what: w.what, all, from: w.from, to, side, ids: [id], say: w.say, at: w.at, line: w.line, unsure });
+}
+const checked = s => s.ids.every(id => S.done.includes(id));
+const title = s => s.what === "edge" && !s.all ? { l: "Left edge", r: "Right edge", lr: "Both edges" }[s.side] : KIND[s.what] || s.what;
+// Why it was in doubt, only where the map does not show it.
+function about(s) { if (s.unsure || s.line || (ASK[s.what] && /kerb|building|ground/.test(s.what))) return ""; const text = s.say.replace(/^(left|right)( edge)?: /, ""); return text[0].toUpperCase() + text.slice(1) + (/[.?!]$/.test(text) ? "" : "."); }
+const twoWays = s => !checked(s) && (s.line || (s.what === "kerb" && s.side.length === 1 && !s.all));
+function goto(i) {
+  hold = i; tab = "check"; chosen = null; const s = STOPS[i];
+  if (!s.all) fly(s.at, Math.max(2.5, Math.min(11, Math.min(W, H) * .6 / (s.to - s.from + 25))));
+  side(); $("stops").querySelector(".here")?.scrollIntoView({ block: "nearest" });
+}
+function step(d) { let i = hold === null ? (d > 0 ? -1 : STOPS.length) : hold; for (let k = 0; k < STOPS.length; k++) { i = mod(i + d, STOPS.length); if ((!filter || STOPS[i].what === filter) && !checked(STOPS[i])) return goto(i); } if (hold !== null && checked(STOPS[hold])) hold = null; side(); }
+function tick(s, on) { keep(); S.done = S.done.filter(v => !s.ids.includes(v)); if (on) S.done.push(...s.ids); changed(); }
+// Where there are two answers Enter gives none.
+function checkNext() { if (hold === null || checked(STOPS[hold])) return step(1); tick(STOPS[hold], true); step(1); }
+function setKerb(s, on) { keep(); for (let m = s.from, k; m <= s.to; m += LAP / N) { k = nodeAt(m); S.nodes[k] = { ...S.nodes[k], ["k" + s.side]: on }; } S.done.push(...s.ids); changed(); step(1); }
+function fillGap(s) {
+  keep(); let kind = last.walls, d = 1e9;
+  for (const w of S.walls) for (const p of [w.points[0], w.points[w.points.length - 1]]) for (const q of [s.line[0], s.line[s.line.length - 1]]) if (near(p, q) < d) { d = near(p, q); kind = w.kind; }
+  S.walls.unshift({ kind, points: copy(s.line) }); S.done.push(...s.ids); chosen = { what: "walls", k: 0, p: -1 }; changed();
 }
 
-// --- finding what was clicked ---
-function under(p) {
-  const r = 9 / Z;
-  let best = null, d = r;
+// --- drawing ---
+function fly(at, z) { flight = { X, Y, Z, to: [at[0], at[1], z], t: performance.now(), ms: byKey || matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220 }; dirty = true; }
+function whole() { const xs = S.nodes.map(n => n.at[0]), ys = S.nodes.map(n => n.at[1]), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys); const z = Math.min((W - 40) / (b - a + 40), (H - 110) / (d - c + 40)); return [[(a + b) / 2, (c + d) / 2 + 28 / z], z]; }
+function path(q, shut) { g.beginPath(); q.forEach((p, i) => i ? g.lineTo(sx(p[0]), sy(p[1])) : g.moveTo(sx(p[0]), sy(p[1]))); if (shut) g.closePath(); }
+function line(colour, wide, dash) { g.strokeStyle = colour; g.lineWidth = wide; g.setLineDash(dash || []); g.stroke(); g.setLineDash([]); }
+function dot(p, r, fill, rim, w) { g.beginPath(); g.arc(sx(p[0]), sy(p[1]), r, 0, 7); if (fill) { g.fillStyle = fill; g.fill(); } if (rim) line(rim, w || 1.5); }
+function write(text, x, y, colour) { g.font = "12px system-ui, sans-serif"; g.lineWidth = 3; g.strokeStyle = "#000a"; g.strokeText(text, x, y); g.fillStyle = colour || "#fff"; g.fillText(text, x, y); }
+const stretch = (k, more, s) => Array.from({ length: more + 1 }, (_, i) => edge(S.nodes[(k + i) % N], s));
+const outline = c => { const t = item(c); if (!t) return; if (c.what === "trees") { g.beginPath(); g.arc(sx(t.tree[0]), sy(t.tree[1]), Math.max(6, t.tree[2] * .22 * Z), 0, 7); } else if (c.what === "node") { g.beginPath(); g.arc(...edge(t, c.side).map((v, i) => i ? sy(v) : sx(v)), 7, 0, 7); } else path(t.points, closed(c.what)); };
+const roomy = (a, b) => near(a, b) * Z > 44, wideEnough = t => { const q = t.points; return Math.max(...q.map(p => near(p, q[0]))) * Z > 60; };
+function sized(c) { const r = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) { c.width = Math.round(w * r); c.height = Math.round(h * r); } const q = c.getContext("2d"); q.setTransform(r, 0, 0, r, 0, 0); q.lineJoin = "round"; return [w, h]; }
+
+function paint() {
+  requestAnimationFrame(paint);
+  if (flight) { const f = flight, t = Math.min(1, f.ms ? (performance.now() - f.t) / f.ms : 1), e = 1 - (1 - t) ** 3; X = f.X + (f.to[0] - f.X) * e; Y = f.Y + (f.to[1] - f.Y) * e; Z = f.Z * (f.to[2] / f.Z) ** e; if (t === 1) flight = null; dirty = true; }
+  if (!dirty) return; dirty = false;
+  [W, H] = sized(canvas); g.fillStyle = "#101112"; g.fillRect(0, 0, W, H);
+  if (mouse && !drag && !adding) { const u = under(mouse); over = u; canvas.classList.toggle("over", !!u); } else over = null;
+  const [x0, y0, c, w, h] = B.above;
+  if (shown.picture && image.width) { g.imageSmoothingEnabled = Z < 14; g.drawImage(image, sx(x0), sy(y0), w * c * Z, h * c * Z); }
+  if (!bare) things();
+  scale(); strip();
+}
+function things() {
+  const seen = q => { let a = 1e9, b = -1e9, e = 1e9, f = -1e9; for (const p of q) { const x = sx(p[0]), y = sy(p[1]); a = Math.min(a, x); b = Math.max(b, x); e = Math.min(e, y); f = Math.max(f, y); } return b > 0 && a < W && f > 0 && e < H; };
+  if (shown.areas) for (let k = S.areas.length - 1; k >= 0; k--) { const a = S.areas[k], col = a.kind === "Paint" ? COLOURS[a.colour || "blue"] || "#2fe0a0" : GROUND[a.kind]?.[1] || "#d0d0d0"; if (!seen(a.points)) continue; path(a.points, true); g.fillStyle = col + (Z < 2 ? "24" : "38"); g.fill(); line(col, 1.5); }
+  if (shown.houses) for (const a of S.houses) { if (!seen(a.points)) continue; path(a.points, true); g.fillStyle = HOUSE + "30"; g.fill(); line(HOUSE, 1.5); }
+  if (shown.trees) for (const t of S.trees) { const x = sx(t.tree[0]), y = sy(t.tree[1]); if (x < -9 || y < -9 || x > W + 9 || y > H + 9) continue; g.beginPath(); g.arc(x, y, Math.max(1.5, t.tree[2] * .22 * Z), 0, 7); line(TREE, 1); }
+  if (shown.walls) for (const a of S.walls) { if (!seen(a.points)) continue; path(a.points); line(WALLS[a.kind]?.[1] || "#ff50ff", 2, a.sure !== undefined && a.sure < .6 ? [6, 4] : []); }
+  if (shown.pit && S.pit) { path(S.pit.points); line("#ffffff40", Math.max(2, S.pit.width * Z)); line("#fff", 1.5); }
+  const s = hold === null ? null : STOPS[hold];
+  if (shown.weak && s && !s.all) {
+    if (s.line) { if (!checked(s)) { path(s.line); line("#000a", 6); line(MARK, 3, [4, 6]); } }
+    else if (s.what !== "building") for (const e of s.side) { path(stretch(nodeAt(s.from), Math.max(1, Math.round((s.to - s.from) * N / LAP)), e)); line(MARK + "70", 15); }
+    else dot(s.at, 18, null, MARK, 3);
+  }
+  if (shown.edges) {
+    for (const [e, col] of [["l", LEFT], ["r", RIGHT]]) {
+      const q = S.nodes.map(n => edge(n, e)); path(q, true); line(col, 1.8);
+      S.nodes.forEach((n, i) => { if (!n["k" + e]) return; const a = q[mod(i - 1, N)], b = q[i], f = q[(i + 1) % N]; path([[(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b, [(b[0] + f[0]) / 2, (b[1] + f[1]) / 2]]); g.globalAlpha = .75; line(KERB, 5); g.globalAlpha = 1; });
+      if (Z > 2) q.forEach((p, i) => { if (sx(p[0]) > -9 && sx(p[0]) < W + 9) dot(p, 3.4, S.nodes[i].sure[e === "l" ? 0 : 1] < .42 ? DIM : col); });
+    }
+    const a = edge(S.nodes[0], "l"), b = edge(S.nodes[0], "r"); path([a, b]); line("#fff", 4);
+    let m = -1; for (const every of [10, 20, 50, 100, 200, 500, 1000]) if (every * Z > 90) { m = every; break; }
+    const marks = shown.weak ? STOPS.filter((q, i) => !q.all && i !== hold && !checked(q)).map(q => q.at) : [];
+    if (m > 0) for (let v = 0; v < LAP - m / 2; v += m) { const n = S.nodes[nodeAt(v)]; if (!marks.some(q => near(q, n.at) * Z < 30)) write(v ? metres(v) : "Start", sx(n.at[0]) - 12, sy(n.at[1]) + 4); }
+  }
+  if (shown.weak) STOPS.forEach((q, i) => { if (q.all || i === hold || checked(q)) return; dot(q.at, 8, MARK, "#000", 1.5); g.fillStyle = "#1d1300"; g.font = "bold 12px system-ui, sans-serif"; g.textAlign = "center"; g.fillText("?", sx(q.at[0]), sy(q.at[1]) + 4.5); g.textAlign = "start"; });
+  if (over && !(chosen && over.what === chosen.what && over.k === chosen.k && over.what !== "node")) { outline(over); line("#000a", 5); line("#fff", 2); }
   const t = item(chosen);
-  if (t && t.points) t.points.forEach((q, i) => { const e = near(q, p); if (e < d) { d = e; best = { ...chosen, p: i }; } });
+  if (t) {
+    if (chosen.what === "node") for (let i = 0; i <= chosen.more; i++) dot(edge(S.nodes[(chosen.k + i) % N], chosen.side), 6, "#fff", "#000", 2);
+    else {
+      outline(chosen); line("#000c", 6); line("#fff", 3);
+      if (t.points) {
+        const q = t.points, n = q.length; if (closed(chosen.what) || n < 200) for (let i = 0; i < n - (closed(chosen.what) ? 0 : 1); i++) if (roomy(q[i], q[(i + 1) % n])) dot(centre([q[i], q[(i + 1) % n]]), 4, "#0009", "#fff");
+        q.forEach((p, i) => dot(p, i === chosen.p ? 7 : 5, i === chosen.p ? MARK : "#fff", "#000"));
+        if (closed(chosen.what) && wideEnough(t)) { const p = centre(q), x = sx(p[0]), y = sy(p[1]); dot(p, 12, "#000b", "#fff"); g.beginPath(); for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { g.moveTo(x, y); g.lineTo(x + 7 * a, y + 7 * b); g.moveTo(x + 4 * a + 2 * b, y + 4 * b + 2 * a); g.lineTo(x + 7 * a, y + 7 * b); g.lineTo(x + 4 * a - 2 * b, y + 4 * b - 2 * a); } line("#fff", 1.3); }
+      }
+    }
+  }
+  if (adding && adding.points.length) { const q = mouse ? [...adding.points, mouse] : adding.points; path(q, closed(adding.what) && q.length > 2); if (closed(adding.what)) { g.fillStyle = "#ffffff28"; g.fill(); } line("#000c", 5); line("#fff", 2); adding.points.forEach((p, i) => dot(p, i ? 4 : 6, "#fff", "#000")); }
+}
+function scale() { const m = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(v => v * Z > 60) || 2000, y = H - 16; g.beginPath(); g.moveTo(16, y - 5); g.lineTo(16, y); g.lineTo(16 + m * Z, y); g.lineTo(16 + m * Z, y - 5); line("#000a", 5); line("#fff", 2); write(metres(m), 20, y - 8); }
+
+// The lap laid out straight: its heights, the places to check, and where the map is.
+let hover = null;
+const zs = () => S.nodes.map(n => n.z);
+function strip() {
+  const [w, h] = sized(lap), q = lap.getContext("2d"), z = zs(), lo = Math.min(...z), hi = Math.max(...z), at = m => 44 + (w - 60) * m / LAP, up = v => h - 20 - (h - 34) * (v - lo) / Math.max(hi - lo, 5);
+  q.clearRect(0, 0, w, h); q.font = "11px system-ui, sans-serif";
+  q.beginPath(); q.moveTo(at(0), h - 18); z.forEach((v, i) => q.lineTo(at(i * LAP / N), up(v))); q.lineTo(at(LAP), up(z[0])); q.lineTo(at(LAP), h - 18); q.closePath(); q.fillStyle = "#34373b"; q.fill();
+  q.fillStyle = "#9c9fa4"; q.textAlign = "right"; q.fillText(metres(hi), 38, up(hi) + 6); if (hi - lo > 3) q.fillText(metres(lo), 38, h - 17); q.textAlign = "center";
+  const every = [50, 100, 200, 500, 1000, 2000, 5000, 10000].find(v => v / LAP * w > 70) || 20000; for (let v = 0; v < LAP - every / 3; v += every) q.fillText(v ? metres(v) : "Start", at(v), h - 5);
+  STOPS.forEach((s, i) => { if (s.all) return; q.fillStyle = checked(s) ? "#ffffff40" : MARK; const x = at((s.from + s.to) / 2 % LAP); if (i === hold) { q.fillRect(x - 2.5, 3, 5, h - 21); } else q.fillRect(x - 1, 5, 2, 9); });
+  const k = nearestNode([X, Y]), x = at(k * LAP / N); q.strokeStyle = "#fff"; q.lineWidth = 1.5; q.beginPath(); q.moveTo(x, 2); q.lineTo(x, h - 18); q.stroke();
+  if (hover !== null) { const m = Math.max(0, Math.min(LAP - 1, (hover - 44) / (w - 60) * LAP)), n = S.nodes[nodeAt(m)], x = at(m), text = `${metres(m)}, height ${n.z.toFixed(1)} m`; q.strokeStyle = "#fff8"; q.beginPath(); q.moveTo(x, 2); q.lineTo(x, h - 18); q.stroke(); const r = q.measureText(text).width + 12, a = Math.min(w - r, x + 6); q.fillStyle = "#000c"; q.fillRect(a, 4, r, 18); q.fillStyle = "#fff"; q.textAlign = "left"; q.fillText(text, a + 6, 17); }
+}
+const strayed = e => { hover = e.offsetX; dirty = true; };
+lap.addEventListener("pointermove", e => { strayed(e); if (e.buttons) along(e, true); }); lap.addEventListener("pointerleave", () => { hover = null; dirty = true; });
+lap.addEventListener("pointerdown", e => { lap.setPointerCapture(e.pointerId); along(e); });
+function along(e, still) { const m = Math.max(0, Math.min(LAP - 1, (e.offsetX - 44) / (lap.clientWidth - 60) * LAP)), at = S.nodes[nodeAt(m)].at; if (still) { flight = null; [X, Y] = at; dirty = true; } else fly(at, Math.max(Z, 3)); }
+function walk(d) { fly(S.nodes[nodeAt(metre(nearestNode([X, Y])) + d * Math.max(LAP / N, .5 * Math.min(W, H) / Math.max(Z, 3)))].at, Math.max(Z, 3)); }
+
+// --- what lies under the mouse ---
+function under(p) {
+  let best = null, d = 9 / Z;
+  const t = item(chosen);
+  if (t && t.points) {
+    const q = t.points, n = q.length, shut = closed(chosen.what);
+    q.forEach((a, i) => { const e = near(a, p); if (e < d) { d = e; best = { ...chosen, p: i }; } });
+    if (best) return best;
+    if (shut && wideEnough(t) && near(centre(q), p) < 13 / Z) return { ...chosen, p: -1, all: true };
+    for (let i = 0; i < n - (shut ? 0 : 1); i++) if (roomy(q[i], q[(i + 1) % n]) && near(centre([q[i], q[(i + 1) % n]]), p) < 8 / Z) return { ...chosen, p: -1, between: i };
+  }
+  if (shown.edges) S.nodes.forEach((n, k) => { for (const s of "lr") { const e = near(edge(n, s), p); if (e < d) { d = e; best = { what: "node", k, side: s, more: 0 }; } } });
   if (best) return best;
-  if (shown.edges && Z > .8) S.nodes.forEach((n, k) => { for (const s of "lr") { const e = near(edge(n, s), p); if (e < d) { d = e; best = { what: "node", k, side: s, more: 0 }; } } });
-  if (best) return best;
-  const lines = (what, q, k, shut) => { for (let i = 0; i < q.length - (shut ? 0 : 1); i++) { const e = toLine(p, q[i], q[(i + 1) % q.length]); if (e < d) { d = e; best = { what, k, p: -1 }; } } };
+  const lines = (what, q, k) => { for (let i = 0; i < q.length - 1; i++) { const e = toLine(p, q[i], q[i + 1]); if (e < d) { d = e; best = { what, k, p: -1 }; } } };
   if (shown.walls) S.walls.forEach((a, k) => lines("walls", a.points, k));
   if (shown.pit && S.pit) lines("pit", S.pit.points, 0);
   if (best) return best;
-  if (shown.trees) S.trees.forEach((a, k) => { const e = near(a.tree, p); if (e < Math.max(d, a.tree[2] * .2)) { d = Math.min(d, e); best = { what: "trees", k }; } });
+  if (shown.trees) S.trees.forEach((a, k) => { const e = near(a.tree, p); if (e < Math.max(d, a.tree[2] * .2)) { d = Math.min(d, e); best = { what: "trees", k, p: -1 }; } });
   if (best) return best;
   let small = 1e12;
   for (const w of ["houses", "areas"]) { if (shown[w]) S[w].forEach((a, k) => { const m = size(a.points); if (m < small && inside(p, a.points)) { small = m; best = { what: w, k, p: -1 }; } }); if (best) return best; }
@@ -119,133 +269,266 @@ function under(p) {
 }
 
 // --- the hand ---
+const spot = e => [mx(e.offsetX), my(e.offsetY)], same = (a, b) => a && b && a.what === b.what && a.k === b.k;
 canvas.addEventListener("pointerdown", e => {
-  const p = [mx(e.offsetX), my(e.offsetY)]; canvas.setPointerCapture(e.pointerId); canvas.focus();
-  if (e.button === 1 || e.button === 2) { drag = { pan: true, x: e.offsetX, y: e.offsetY, X, Y, moved: true }; return; }
-  if (adding) { drag = { pan: true, x: e.offsetX, y: e.offsetY, X, Y, add: p }; return; }
+  const p = spot(e); canvas.setPointerCapture(e.pointerId); canvas.focus(); flight = null; mouse = p;
+  const pan = { pan: true, x: e.offsetX, y: e.offsetY, X, Y };
+  if (e.button) { drag = { ...pan, moved: true }; return; }
+  if (adding) { drag = { ...pan, add: p }; return; }
   const u = under(p);
-  if (u && u.what === "node" && e.shiftKey && chosen && chosen.what === "node" && chosen.side === u.side) { const m = S.nodes.length, a = chosen.k, b = u.k, f = (b - a + m) % m; chosen = f <= m / 2 ? { ...chosen, more: f } : { ...chosen, k: b, more: (a - b + m) % m }; panel(); dirty = true; return; }
-  const same = u && chosen && u.what === chosen.what && u.k === chosen.k;
-  if (u && (u.what === "node" || (same && (u.p >= 0 || u.what === "trees")))) { chosen = u; drag = { u, p, before: JSON.stringify(S), was: copy(item(u)), all: u.what === "node" ? S.nodes.map(n => [n.l, n.r]) : null }; panel(); dirty = true; return; }
-  drag = { pan: true, x: e.offsetX, y: e.offsetY, X, Y, u };
+  if (u && u.what === "node") {
+    if (e.shiftKey && chosen && chosen.what === "node" && chosen.side === u.side) { const f = mod(u.k - chosen.k, N); chosen = f <= N / 2 ? { ...chosen, more: f } : { ...chosen, k: u.k, more: mod(chosen.k - u.k, N) + chosen.more }; panel(); dirty = true; return; }
+    // Points can be pulled where they are drawn as points; from further away a click only chooses.
+    const part = chosen && chosen.what === "node" && chosen.side === u.side && mod(u.k - chosen.k, N) <= chosen.more;
+    if (Z > 2) { if (!part) chosen = u; drag = { u: chosen, x: e.offsetX, y: e.offsetY, p, n: S.nodes[u.k], all: [...S.nodes] }; panel(); dirty = true; return; }
+  }
+  if (same(u, chosen) && (u.p >= 0 || u.all || u.between !== undefined || u.what === "trees")) { chosen = { what: u.what, k: u.k, p: u.p }; drag = { u, x: e.offsetX, y: e.offsetY, p, was: item(u) }; panel(); dirty = true; return; }
+  drag = { ...pan, u };
 });
 canvas.addEventListener("pointermove", e => {
-  if (!drag) return;
-  if (drag.pan) { if (Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) > 4) drag.moved = true; if (drag.moved) { X = drag.X - (e.offsetX - drag.x) / Z; Y = drag.Y + (e.offsetY - drag.y) / Z; dirty = true; } return; }
-  const p = [mx(e.offsetX), my(e.offsetY)], t = item(drag.u); drag.moved = true;
-  if (drag.u.what === "node") {
+  const p = mouse = spot(e); dirty = true; if (!drag) return;
+  const first = !drag.moved; if (first && Math.hypot(e.offsetX - drag.x, e.offsetY - drag.y) < 4) return; drag.moved = true;
+  if (drag.pan) { canvas.classList.add("pull"); X = drag.X - (e.offsetX - drag.x) / Z; Y = drag.Y + (e.offsetY - drag.y) / Z; mouse = spot(e); return; }
+  if (first) keep();
+  const u = drag.u;
+  if (u.what === "node") {
     // Its neighbours come along, less and less: an edge has no corners.
-    const m = S.nodes.length, s = drag.u.side, sign = s === "l" ? -1 : 1, n = S.nodes[drag.u.k], by = sign * ((p[0] - drag.p[0]) * n.right[0] + (p[1] - drag.p[1]) * n.right[1]), far = +$("soft")?.value || 0;
-    for (let i = -far; i <= far; i++) { const k = (drag.u.k + i + m) % m, w = (1 + Math.cos(Math.PI * i / (far + 1))) / 2; S.nodes[k][s] = +Math.max(1, drag.all[k][s === "l" ? 0 : 1] + by * w).toFixed(2); }
-  } else if (drag.u.what === "trees") t.tree = [+p[0].toFixed(1), +p[1].toFixed(1), t.tree[2]];
-  else t.points[drag.u.p] = [+p[0].toFixed(1), +p[1].toFixed(1)];
-  dirty = true;
+    const s = u.side, by = (s === "l" ? -1 : 1) * ((p[0] - drag.p[0]) * drag.n.right[0] + (p[1] - drag.p[1]) * drag.n.right[1]);
+    for (let i = -soft; i <= u.more + soft; i++) { const k = mod(u.k + i, N), out = Math.max(0, -i, i - u.more), v = (1 + Math.cos(Math.PI * out / (soft + 1))) / 2; S.nodes[k] = { ...S.nodes[k], [s]: +Math.max(1, drag.all[k][s] + by * v).toFixed(2) }; }
+  } else if (u.what === "trees") own(u).tree = [...one(p), drag.was.tree[2]];
+  else {
+    if (first && u.between !== undefined) { const t = own(u); t.points.splice(u.between + 1, 0, one(p)); drag.was = t; drag.u = { ...u, p: u.between + 1, between: undefined }; chosen.p = u.between + 1; }
+    const t = own(u); if (u.all) t.points = drag.was.points.map(q => one([q[0] + p[0] - drag.p[0], q[1] + p[1] - drag.p[1]])); else t.points[drag.u.p] = one(p);
+    // From now on it is only this outline, no longer a strip along the road or a lane.
+    for (const k of ["strip", "path", "soft", ...(u.what === "areas" ? ["width"] : [])]) delete t[k];
+  }
 });
+canvas.addEventListener("pointerleave", () => { mouse = null; dirty = true; });
+function drop() { const d = drag; drag = null; canvas.classList.remove("pull"); dirty = true; return d; }
+canvas.addEventListener("pointercancel", () => { if (drop()?.u) changed(); });
 canvas.addEventListener("pointerup", e => {
-  const d = drag; drag = null; if (!d) return;
-  if (d.pan) {
-    if (d.moved) return;
-    if (d.add) { adding.points.push(d.add.map(v => +v.toFixed(1))); if (adding.what === "trees") finish(); dirty = true; hint(); return; }
-    chosen = d.u; panel(); dirty = true; return;
+  const d = drop(); if (!d) return;
+  if (!d.pan) { if (d.moved) changed(); return; }
+  if (d.moved) return;
+  if (d.add) {
+    const q = adding.points; if (closed(adding.what) && q.length > 2 && near(q[0], d.add) < 10 / Z) return finish();
+    q.push(one(d.add)); if (adding.what === "trees") finish(); hint(); return;
   }
-  if (d.moved) { past.push(d.before); changed(); panel(); }
+  chosen = d.u ? { what: d.u.what, k: d.u.k, p: -1, side: d.u.side, more: 0 } : null; panel();
 });
-canvas.addEventListener("dblclick", e => {
-  if (adding) { adding.points.pop(); finish(); return; }
-  const t = item(chosen); if (!t || !t.points) return;
-  const p = [mx(e.offsetX), my(e.offsetY)]; let d = 12 / Z, at = -1; const n = t.points.length;
-  for (let i = 0; i < n - (closed(chosen.what) ? 0 : 1); i++) { const q = toLine(p, t.points[i], t.points[(i + 1) % n]); if (q < d) { d = q; at = i; } }
-  if (at >= 0) { keep(); t.points.splice(at + 1, 0, p.map(v => +v.toFixed(1))); chosen.p = at + 1; changed(); panel(); }
-});
+canvas.addEventListener("dblclick", () => { if (adding && adding.points.length) { adding.points.pop(); finish(); } });
 canvas.addEventListener("contextmenu", e => e.preventDefault());
-canvas.addEventListener("wheel", e => { e.preventDefault(); const x = mx(e.offsetX), y = my(e.offsetY); Z = Math.max(.15, Math.min(60, Z * Math.exp(-e.deltaY * .0015))); X = x - (e.offsetX - W / 2) / Z; Y = y + (e.offsetY - H / 2) / Z; dirty = true; }, { passive: false });
-addEventListener("resize", () => dirty = true);
+canvas.addEventListener("wheel", e => { e.preventDefault(); flight = null; const [x, y] = spot(e); Z = Math.max(.1, Math.min(60, Z * Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)))); X = x - (e.offsetX - W / 2) / Z; Y = y + (e.offsetY - H / 2) / Z; dirty = true; }, { passive: false });
+new ResizeObserver(() => dirty = true).observe($("view"));
+
+// What a key does is there at once; only what the mouse does may move there.
+addEventListener("keydown", () => { byKey = true; document.body.classList.add("atonce"); }, true);
+addEventListener("pointerdown", () => { byKey = false; document.body.classList.remove("atonce"); }, true);
 addEventListener("keydown", e => {
-  if (/INPUT|SELECT/.test(e.target.tagName) && e.key !== "Escape") return;
-  if (e.key === "Escape") { adding = null; chosen = null; }
-  else if (e.key === "Enter" && adding) finish();
-  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { undo(); e.preventDefault(); }
-  else if (e.key === "Backspace" && adding) adding.points.pop();
-  else if (e.key === "Delete" || e.key === "Backspace") remove(!(chosen && chosen.p >= 0));
-  else if (e.key.toLowerCase() === "k" && chosen?.what === "node") kerb();
-  else if (e.key.toLowerCase() === "n") step(1);
-  else return;
-  dirty = true; panel(); hint();
+  const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey, on = e.target.tagName;
+  if ($("help").open || (on === "INPUT" && /number/.test(e.target.type) && k !== "escape") || on === "SELECT") return;
+  if (ctrl) { if (k === "z" && !e.shiftKey) back(past, ahead); else if (k === "y" || k === "z") back(ahead, past); else if (k === "s") save(); else return; return e.preventDefault(); }
+  if (e.altKey || (/BUTTON|SUMMARY|INPUT/.test(on) && (k === "enter" || k === " "))) return;
+  if (k === "escape") { if (adding) tool(null); else { chosen = null; panel(); } }
+  else if (k === "enter") adding ? finish() : tab === "check" && !(hold !== null && twoWays(STOPS[hold])) && checkNext();
+  else if (adding && k === "backspace") { adding.points.pop(); hint(); }
+  else if (k === "delete" || k === "backspace") remove(!(chosen && chosen.p >= 0));
+  else if (k === "k" && chosen?.what === "node") kerb();
+  else if (k === "n") step(1); else if (k === "p") step(-1);
+  else if (k === "arrowright" && on !== "INPUT") walk(1); else if (k === "arrowleft" && on !== "INPUT") walk(-1);
+  else if (k === "0") fly(...whole()); else if (k === "h") bare = true;
+  else if (k === "v") tool(null); else if (k >= "1" && k <= "5" && k.length === 1) tool(TOOLS[+k][0]);
+  else if (k === "?") $("help").showModal(); else return;
+  dirty = true; e.preventDefault();
 });
-function undo() { if (!past.length) return; S = JSON.parse(past.pop()); chosen = null; changed(); panel(); list(); }
-function remove(whole) { const t = item(chosen); if (!t || chosen.what === "node") return; keep(); const least = closed(chosen.what) ? 3 : 2; if (!whole && t.points && t.points.length > least) { t.points.splice(chosen.p, 1); chosen.p = -1; } else { if (chosen.what === "pit") S.pit = null; else S[chosen.what].splice(chosen.k, 1); chosen = null; } changed(); panel(); }
-function kerb() { keep(); const m = S.nodes.length, key = "k" + chosen.side, on = !S.nodes[chosen.k][key]; for (let i = 0; i <= chosen.more; i++) S.nodes[(chosen.k + i) % m][key] = on; changed(); panel(); }
+addEventListener("keyup", e => { if (e.key.toLowerCase() === "h") { bare = false; dirty = true; } }); addEventListener("blur", () => { bare = false; dirty = true; });
+
+function remove(all) {
+  const t = item(chosen); if (!t || chosen.what === "node") return; keep();
+  if (!all && t.points && t.points.length > (closed(chosen.what) ? 3 : 2)) { const o = own(chosen); o.points.splice(chosen.p, 1); for (const k of ["strip", "path", "soft"]) delete o[k]; chosen.p = -1; }
+  else { if (chosen.what === "pit") S.pit = null; else S[chosen.what].splice(chosen.k, 1); chosen = null; }
+  changed();
+}
+const chosenNodes = () => Array.from({ length: chosen.more + 1 }, (_, i) => (chosen.k + i) % N);
+function kerb() { keep(); const name = "k" + chosen.side, on = !S.nodes[chosen.k][name]; for (const k of chosenNodes()) S.nodes[k] = { ...S.nodes[k], [name]: on }; changed(); }
+function tool(what) { adding = what ? { what, points: [] } : null; if (what) { chosen = null; shown[what] = true; layers(); } panel(); hint(); canvas.focus(); dirty = true; }
 function finish() {
-  const a = adding, least = a.what === "trees" ? 1 : closed(a.what) ? 3 : 2; adding = null; canvas.classList.remove("add");
-  if (a.points.length >= least) {
-    keep(); const zs = S.nodes.map(n => [near(n.at, a.points[0]), n.z]).sort((p, q) => p[0] - q[0]), z = zs[0][1];
-    if (a.what === "pit") S.pit = { points: a.points, width: 6 };
-    else S[a.what].push(a.what === "areas" ? { kind: "Asphalt", points: a.points } : a.what === "walls" ? { kind: "Concrete", high: 1, points: a.points } : a.what === "houses" ? { look: "hall", from: z, to: z + 6, points: a.points } : { tree: [...a.points[0], 8] });
-    chosen = { what: a.what, k: a.what === "pit" ? 0 : S[a.what].length - 1, p: -1 }; changed();
+  const { what, points } = adding; if (points.length < (what === "trees" ? 1 : closed(what) ? 3 : 2)) return tool(null);
+  keep(); adding = null;
+  if (what === "pit") S.pit = { points, width: 6 };
+  else S[what].unshift(what === "areas" ? { kind: last.areas, ...(last.areas === "Paint" ? { colour: last.colour || "blue" } : {}), points } : what === "walls" ? { kind: last.walls, points } : what === "houses" ? { look: last.houses, height_m: 6, points } : { tree: [...points[0], 8] });
+  chosen = { what, k: 0, p: -1 }; changed(); hint();
+}
+
+// --- the tools ---
+const TOOLS = [[null, "Select", "V", "M4 2l9 8-4 .6L11 15l-2 1-2.300-4.700L4 14z"], ["areas", "Ground", "1", "M3 6l6-3 6 4-1 8-9 1z"], ["walls", "Wall", "2", "M2 13L7 6l5 3 4-5M7 6v5M12 9v5M2 13v3M16 4v5"], ["houses", "Building", "3", "M3 16V8l6-5 6 5v8zM7 16v-5h4v5"], ["trees", "Tree", "4", "M9 16v-5M9 2a4.500 4.500 0 1 0 .01 9 4.500 4.500 0 1 0 0-9z"], ["pit", "Pit lane", "5", "M4 16C4 8 14 10 14 2M8 16c0-4 9-6 9-10"]];
+const icon = d => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS(s.namespaceURI, "path"); s.setAttribute("viewBox", "0 0 18 18"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", d); s.append(p); return s; };
+// The first tip waits a little; while one was just open the next is there at once.
+let tipWait = 0, tipShut = 0;
+function tip(b, text, k) {
+  const t = $("tip"); b.setAttribute("aria-label", text); b.setAttribute("aria-keyshortcuts", k.replace("Ctrl ", "Control+"));
+  const open = () => { t.replaceChildren(text, key(k)); t.hidden = false; const a = b.getBoundingClientRect(); t.style.transform = `translate(${Math.max(4, a.x + a.width / 2 - t.offsetWidth / 2)}px, ${$("tools").getBoundingClientRect().bottom + 6}px)`; };
+  b.onpointerenter = () => { clearTimeout(tipWait); if (performance.now() - tipShut < 300) open(); else tipWait = setTimeout(open, 450); };
+  b.onpointerleave = b.onpointerdown = () => { clearTimeout(tipWait); if (!t.hidden) { t.hidden = true; tipShut = performance.now(); } };
+}
+function tools() {
+  const bar = $("tools").firstChild; bar.replaceChildren();
+  for (const [what, name, k, d] of TOOLS) { const on = what ? adding?.what === what : !adding, b = button([icon(d), el("span", name, { className: "word" })], () => tool(what), on ? "on" : ""); tip(b, name, k); b.setAttribute("aria-pressed", on); bar.append(b); if (!what) bar.append(el("hr")); }
+  const more = (d, text, f, off) => { const b = button([icon(d)], f); tip(b, ...text); b.disabled = off; bar.append(b); };
+  bar.append(el("hr")); more("M7 4L3 8l4 4M3 8h8a4 4 0 0 1 0 8H8", ["Undo", "Ctrl Z"], () => back(past, ahead), !past.length); more("M11 4l4 4-4 4M15 8H7a4 4 0 0 0 0 8h3", ["Redo", "Ctrl Y"], () => back(ahead, past), !ahead.length);
+  bar.append(el("hr")); more("M2 6V2h4M12 2h4v4M16 12v4h-4M6 16H2v-4", ["Whole lap", "0"], () => fly(...whole())); more("M9 16a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM7 7a2 2 0 1 1 2.500 2c-.500.300-.500.600-.500 1.200M9 12.500v.100", ["Mouse and keys", "?"], () => $("help").showModal());
+}
+function hint() {
+  tools(); canvas.classList.toggle("add", !!adding); const h = $("hint"); h.hidden = !adding; if (!adding) return h.replaceChildren();
+  const w = adding.what, q = adding.points.length, least = closed(w) ? 3 : 2;
+  if (w === "trees") h.replaceChildren(row("Click where it stands", key("Esc"), "cancel"));
+  else if (q < least) h.replaceChildren(row(`Click point after point ${closed(w) ? "round it" : "along it"}`, key("Esc"), "cancel"));
+  else h.replaceChildren(row(key("Enter"), "finish", key("Backspace"), "last point back", key("Esc"), "cancel"));
+}
+
+// --- what is chosen ---
+function field(label, value, unit, by, put) { const i = el("input", undefined, { type: "number", step: by, value: +value.toFixed(2) }); i.onchange = () => { if (i.value !== "" && isFinite(+i.value)) { keep(); put(+i.value); changed(); } }; return el("label", [el("span", label), i, el("span", unit, { className: "soft" })], { className: "field" }); }
+function choice(options, value, put, small) { const all = value in options ? options : { [value]: [value], ...options }; return el("div", Object.entries(all).map(([v, [name, col]]) => { const b = button(col ? [Object.assign(el("i"), { style: `background:${col}` }), small ? "" : name] : name, () => { keep(); put(v); changed(); }, v === value ? "on" : ""); b.setAttribute("aria-pressed", v === value); if (small) b.ariaLabel = name; b.title = small || !options[v] ? name : ""; return b; }), { className: small ? "pick swatches" : "pick" }); }
+function panel() {
+  const box = $("chosen"), t = item(chosen); box.hidden = !t; box.replaceChildren(); dirty = true; if (!t) return;
+  const what = chosen.what, head = text => box.append(el("header", [el("h2", text), Object.assign(button("×", () => { chosen = null; panel(); }, "quiet"), { ariaLabel: "Close" })])), set = (k, v) => own(chosen)[k] = v;
+  if (what === "node") {
+    const all = chosenNodes(), far = chosen.more; head(`${chosen.side === "l" ? "Left" : "Right"} edge, ${metre(chosen.k)}${far ? " to " + metre((chosen.k + far) % N) : ""} m`);
+    const each = f => all.forEach(k => S.nodes[k] = { ...S.nodes[k], ...f(S.nodes[k]) });
+    const k = button("Kerb", kerb, t["k" + chosen.side] ? "on" : ""); k.setAttribute("aria-pressed", t["k" + chosen.side]);
+    box.append(el("p", `${(t.l + t.r).toFixed(1)} m wide`, { className: "soft" }), row(k));
+    box.append(field("Height", t.z, "m", .05, v => { const by = v - t.z; each(n => ({ z: +(n.z + by).toFixed(3) })); }), field("Bank to the left", t.bank, "°", .1, v => each(() => ({ bank: v }))));
+    const says = el("output"), i = el("input", undefined, { type: "range", min: 0, max: 12 }); i.value = soft; const say = () => says.textContent = metres(soft * LAP / N); say(); i.oninput = () => { soft = +i.value; say(); }; box.append(el("label", [el("span", ["Moves along", says]), i], { className: "wide" }));
+    return;
   }
-  panel(); hint(); dirty = true;
+  head(NAMES[what]);
+  if (what === "areas") { box.append(choice(GROUND, t.kind, v => { const o = own(chosen); o.kind = last.areas = v; if (v === "Paint") o.colour ||= last.colour || "blue"; else delete o.colour; })); if (t.kind === "Paint") box.append(choice(Object.fromEntries(Object.entries(COLOURS).map(([k, c]) => [k, [(k[0].toUpperCase() + k.slice(1)).replace("_", " "), c]])), t.colour || "blue", v => set("colour", last.colour = v), true)); }
+  if (what === "walls") { box.append(choice(WALLS, t.kind, v => { const o = own(chosen); o.kind = last.walls = v; delete o.piece; })); }
+  if (what === "houses") {
+    box.append(choice(LOOKS, t.look, v => set("look", last.houses = v)));
+    if ("height_m" in t) box.append(field("Height", t.height_m, "m", .5, v => set("height_m", v))); else box.append(field("Height", t.to - t.from, "m", .5, v => set("to", +(t.from + v).toFixed(2))), field("Its foot lies at", t.from, "m", .5, v => { const o = own(chosen); o.to = +(o.to + v - o.from).toFixed(2); o.from = v; }));
+  }
+  if (what === "trees") box.append(field("Height", t.tree[2], "m", .5, v => own(chosen).tree[2] = v));
+  if (what === "pit") box.append(field("Width", t.width, "m", .5, v => set("width", v)));
+  const facts = closed(what) ? `${size(t.points).toFixed(0)} m²` : what === "trees" ? "" : metres(long(t.points)) + " long" + (t.high ? `, ${t.high} m high` : "");
+  if (facts) box.append(el("p", facts, { className: "soft" }));
+  const r = row(); if (chosen.p >= 0) r.append(button("Remove point", () => remove(false))); r.append(button(`Remove ${NAMES[what].toLowerCase()}`, () => remove(true))); box.append(r);
 }
 
 // --- the side ---
-function field(label, value, step, put) { const l = document.createElement("label"), i = document.createElement("input"); i.type = "number"; i.step = step; i.value = value; i.onchange = () => { if (i.value !== "" && isFinite(+i.value)) { keep(); put(+i.value); changed(); } }; l.append(label, i); return l; }
-function choice(label, options, value, put) { const l = document.createElement("label"), s = document.createElement("select"); for (const [v, name] of options) { const o = document.createElement("option"); o.value = v; o.textContent = name; s.append(o); } s.value = value; s.onchange = () => { keep(); put(s.value); changed(); panel(); }; l.append(label, s); return l; }
-function act(name, f, on) { const b = document.createElement("button"); b.textContent = name; b.onclick = f; if (on) b.className = "on"; return b; }
-let soft = 2;
-function panel() {
-  const box = $("chosen"); box.replaceChildren(); const t = item(chosen), h = document.createElement("h2"), row = document.createElement("div"), say = document.createElement("p"); row.className = "row";
-  h.textContent = t ? NAMES[chosen.what] : "Nothing chosen"; box.append(h, row, say);
-  if (!t) { say.textContent = "Click a line, a point or a tree. Points of the road's edge can be dragged at once."; return; }
-  if (chosen.what === "node") {
-    const n = S.nodes.length, all = [...Array(chosen.more + 1).keys()].map(i => S.nodes[(chosen.k + i) % n]);
-    h.textContent = `Road, ${chosen.side === "l" ? "left" : "right"} edge at ${Math.round(chosen.k * D.found.lap_m / n)} m` + (chosen.more ? `, ${chosen.more + 1} points` : "");
-    row.append(act("Kerb (K)", kerb, t["k" + chosen.side]), field("Height", t.z, .01, v => all.forEach(a => a.z = v)), field("Bank", t.bank, .1, v => all.forEach(a => a.bank = v)));
-    const l = document.createElement("label"), i = document.createElement("input"); i.type = "range"; i.min = 0; i.max = 8; i.value = soft; i.id = "soft"; i.oninput = () => soft = +i.value; l.append("Neighbours that come along", i); row.append(l);
-    say.textContent = `${(t.l + t.r).toFixed(1)} m wide. Shift and click another point of this edge takes all between them. Bank in degrees, more than 0 lifts the right.`;
-  } else {
-    if (chosen.what === "areas") { row.append(choice("", Object.keys(KINDS).map(k => [k, k === "RedEarth" ? "Earth" : k]), t.kind, v => t.kind = v)); if (t.kind === "Paint") row.append(choice("", COLOURS.map(k => [k, k]), t.colour || "blue", v => t.colour = v)); say.textContent = `${size(t.points).toFixed(0)} m². Lies on top of larger ones. To join the road it must reach under its edge.`; }
-    if (chosen.what === "walls") { row.append(choice("", Object.entries(WALLS), t.kind, v => t.kind = v)); say.textContent = t.high ? `The laser saw it ${t.high} m high.` : ""; }
-    if (chosen.what === "houses") { row.append(choice("", LOOKS.map(k => [k, k]), t.look, v => t.look = v), field("Foot", t.from, .5, v => t.from = v), field("Top", t.to, .5, v => t.to = v)); say.textContent = `${size(t.points).toFixed(0)} m², ${(t.to - t.from).toFixed(1)} m high.`; }
-    if (chosen.what === "trees") row.append(field("Height", t.tree[2], .5, v => t.tree[2] = v));
-    if (chosen.what === "pit") row.append(field("Width", t.width, .5, v => t.width = v));
-    row.append(act("Take away", () => remove(true)));
-    if (t.points) say.textContent += " Drag points; double click on the line makes a new one; Delete takes the white one away.";
+function side() {
+  const open = STOPS.filter(s => !checked(s)).length, list = changes();
+  $("tab-check").replaceChildren("To check", el("span", open)); $("tab-changes").replaceChildren("Changes", el("span", list.length));
+  for (const t of ["check", "changes"]) $("tab-" + t).setAttribute("aria-selected", tab === t);
+  $("card").hidden = $("kinds").hidden = $("stops").hidden = tab !== "check"; $("changes").hidden = tab !== "changes";
+  tab === "check" ? card(open) : shownChanges(list); saved(list); dirty = true;
+}
+function card(open) {
+  const box = $("card"), s = hold === null ? null : STOPS[hold]; box.replaceChildren();
+  if (!s) box.append(open ? button(`Go through ${open === 1 ? "1 place" : open + " places"}`, () => step(1), "main") : el("p", STOPS.length ? "Every place is checked." : "Nothing was in doubt.", { className: "soft" }));
+  else {
+    const ask = !s.all || s.what === "ground" ? ASK[s.what] : "", r = row();
+    if (ask) box.append(el("h2", ask)); if (about(s)) box.append(el("p", about(s), { className: ask ? "soft" : "" }));
+    if (!twoWays(s)) r.append(button(checked(s) ? "Next" : ask ? "Yes" : "Done", checkNext, "main"));
+    else if (s.line) r.append(button("Draw it", () => fillGap(s)), button("No wall", checkNext));
+    else r.append(button("Kerb", () => setKerb(s, true)), button("No kerb", () => setKerb(s, false)));
+    r.append(checked(s) ? button("Not checked", () => tick(s, false), "quiet") : button("Skip", () => step(1), "quiet")); box.append(r);
   }
+  const left = k => STOPS.filter(s => s.what === k && !checked(s)).length, kinds = [...new Set(STOPS.map(s => s.what))].filter(k => left(k) || k === filter); $("kinds").hidden = kinds.length < 2;
+  $("filter").replaceChildren(...["", ...kinds].map(k => el("option", k ? `${KIND[k] || k} (${left(k)})` : "All kinds", { value: k, selected: k === filter })));
+  const top = $("stops").scrollTop; $("stops").replaceChildren(...STOPS.map((s, i) => { if (filter && s.what !== filter) return ""; const ok = checked(s); return el("li", [button([el("span", s.all ? "" : metres(s.from), { className: "m" }), el("span", title(s), { className: ok ? "done" : "" }), el("span", ok ? "✓" : "", { className: "tick", title: ok ? "checked" : "" })], () => goto(i), "go")], { className: i === hold ? "here" : "" }); })); $("stops").scrollTop = top;
 }
-function step(d) { const n = D.found.weak.length; if (!n) return; let i = hold === null ? -1 : hold; for (let k = 0; k < n; k++) { i = (i + d + n) % n; if (!S.done.includes(D.found.weak[i].say + D.found.weak[i].from)) break; } goto(i); }
-function goto(i) { hold = i; const w = D.found.weak[i]; X = w.at[0]; Y = w.at[1]; Z = Math.max(Z, w.what === "edge" || w.what === "kerb" ? 8 : 5); dirty = true; list(); document.querySelector("#weak li.here")?.scrollIntoView({ block: "nearest" }); }
-function list() {
-  const u = $("weak"); u.replaceChildren();
-  D.found.weak.forEach((w, i) => { const li = document.createElement("li"), c = document.createElement("input"), s = document.createElement("span"), b = document.createElement("b"), id = w.say + w.from; c.type = "checkbox"; c.title = "looked at"; c.checked = S.done.includes(id); if (c.checked) li.classList.add("done"); if (i === hold) li.classList.add("here"); c.onclick = e => { e.stopPropagation(); keep(); S.done = c.checked ? [...S.done, id] : S.done.filter(v => v !== id); changed(); list(); }; b.textContent = w.from + " m "; s.append(b, w.what + ". " + w.say); li.append(c, s); li.onclick = () => goto(i); u.append(li); });
-  $("weakhead").textContent = `${D.found.weak.filter(w => !S.done.includes(w.say + w.from)).length} places to look at (N: the next)`;
+function shownChanges(list) {
+  const u = $("changes"); u.replaceChildren(); if (!list.length) return u.append(el("li", [el("p", "No changes yet.")]));
+  for (const c of list.slice(0, 400)) u.append(el("li", [button([el("span", c.at ? metres(metre(nearestNode(c.at))) : "", { className: "m" }), el("span", c.more ? [c.name, el("small", c.more)] : c.name)], () => { if (c.at) fly(c.at, Math.max(Z, 5)); chosen = c.pick ? c.pick() : null; panel(); }, "go"), button("Put back", () => { keep(); c.back(); chosen = null; changed(); }, "quiet")]));
+  if (list.length > 400) u.append(el("li", [el("p", `and ${list.length - 400} more`)]));
+  u.append(el("li", [button("Put everything back", () => { keep(); const done = S.done; S = pick(before()); S = snap(); S.done = done; chosen = null; changed(); }, "quiet")]));
 }
-function hint() { $("hint").textContent = adding ? (adding.what === "trees" ? "Click where the tree stands. Esc: leave it." : "Click point after point. Enter or a double click ends it, Backspace takes one back, Esc leaves it.") : "Drag to move, wheel to come nearer. Ctrl Z takes back."; canvas.classList.toggle("add", !!adding); }
+$("filter").onchange = e => { filter = e.target.value; e.target.blur(); side(); };
+$("tab-check").onclick = () => { tab = "check"; side(); }; $("tab-changes").onclick = () => { tab = "changes"; side(); };
 
-// --- the corrections ---
-const anchor = (w, t) => w === "trees" ? t.slice(0, 2) : t.points[Math.floor(t.points.length / 2)];
-const plain = t => { const { was, ...rest } = t; return rest; };
-function fixes() {
-  const F = D.found, out = { circuit: F.id, edges: [], nodes: [], changed: [], gone: [], new: [], done: S.done };
-  S.nodes.forEach((n, k) => { const f = F.nodes[k], e = { at: f.at }; for (const s of "lr") if (n[s] !== f[s]) out.edges.push({ side: s, at: edge(f, s).map(v => +v.toFixed(2)), to: n[s] }); for (const key of ["z", "bank", "kl", "kr"]) if (n[key] !== f[key]) e[key] = n[key]; if (Object.keys(e).length > 1) out.nodes.push(e); });
-  for (const w of ["areas", "walls", "houses", "trees"]) {
+// --- the corrections: what is different from how it would be without this page ---
+const SELF = new Map(), before = () => { const o = { nodes: B.nodes, pit: B.pit, done: [] }; for (const w of LISTS) o[w] = B[w].map((t, k) => { const id = w + k; if (!SELF.has(id)) SELF.set(id, { ...t, nr: k }); return SELF.get(id); }); return o; };
+const TEXT = new WeakMap(), plain = t => { const { was, nr, page, ...rest } = t; return rest; }, text = t => { let s = TEXT.get(t); if (s === undefined) TEXT.set(t, s = JSON.stringify(plain(t), Object.keys(plain(t)).sort())); return s; };
+const two = p => p.map(v => +v.toFixed(2)), anchor = (w, t) => two(w === "trees" ? t.tree.slice(0, 2) : t.points[Math.floor(t.points.length / 2)]), SHAPE = ["points", "strip", "path", "soft", "width"];
+function diff() {
+  const out = { changed: [], gone: [], new: [] };
+  for (const w of LISTS) {
     const left = new Set();
-    for (const t of S[w]) { if (t.was === undefined) { out.new.push({ what: w, now: t }); continue; } left.add(t.was); const f = F[w][t.was]; if (JSON.stringify(plain(t)) !== JSON.stringify(w === "trees" ? { tree: f } : f)) out.changed.push({ what: w, at: anchor(w, f), now: plain(t) }); }
-    F[w].forEach((f, k) => { if (!left.has(k)) out.gone.push({ what: w, at: anchor(w, f) }); });
+    S[w].forEach((t, k) => { if (t.nr === undefined) out.new.push({ w, k, t }); else { left.add(t.nr); if (text(t) !== text(B[w][t.nr])) out.changed.push({ w, k, t, f: B[w][t.nr] }); } });
+    B[w].forEach((f, nr) => { if (!left.has(nr)) out.gone.push({ w, f, nr }); });
   }
+  return out;
+}
+function fixes() {
+  const F = B, d = diff(), out = { circuit: F.id, edges: [], nodes: [], changed: [], gone: [], new: [], done: S.done }, kind = f => { const k = f.kind || f.look; return k ? { kind: k } : {}; };
+  S.nodes.forEach((n, k) => { const f = F.nodes[k], e = { at: f.at }; for (const s of "lr") if (n[s] !== f[s]) out.edges.push({ side: s, at: two(edge(f, s)), to: n[s] }); for (const v of ["z", "bank", "kl", "kr"]) if (n[v] !== f[v]) e[v] = n[v]; if (Object.keys(e).length > 1) out.nodes.push(e); });
+  for (const { w, t, f } of d.changed) { const now = plain(t); if (t.points && JSON.stringify(t.points) === JSON.stringify(f.points)) for (const k of SHAPE) delete now[k]; out.changed.push({ what: w, at: anchor(w, f), ...kind(f), now }); }
+  for (const { w, f } of d.gone) out.gone.push({ what: w, at: anchor(w, f), ...kind(f) });
+  for (const { w, t } of d.new) out.new.push({ what: w, now: plain(t) });
   if (JSON.stringify(S.pit) !== JSON.stringify(F.pit)) out.pit = S.pit;
   return out;
 }
-function count() { const f = fixes(), n = f.edges.length + f.nodes.length + f.changed.length + f.gone.length + f.new.length + ("pit" in f ? 1 : 0); $("saved").textContent = n ? `${n} corrections. This browser remembers them; the button gives the file.` : "Nothing corrected yet."; }
-$("save").onclick = () => { const f = fixes(), text = "{\n" + Object.entries(f).map(([k, v]) => ` ${JSON.stringify(k)}: ` + (Array.isArray(v) && v.length ? "[\n" + v.map(e => "  " + JSON.stringify(e)).join(",\n") + "\n ]" : JSON.stringify(v))).join(",\n") + "\n}\n", a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "application/json" })); a.download = D.file; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); $("saved").textContent = `${D.file} is in your downloads: put it beside the recipe, then run write.`; };
-$("undo").onclick = undo;
-$("drop").onclick = () => { keep(); S = pick(D.now); chosen = null; changed(); panel(); list(); };
-for (const [w, name] of [["areas", "Ground"], ["walls", "Wall"], ["houses", "Building"], ["trees", "Tree"], ["pit", "Pit lane"]]) $("adds").append(act(name, () => { adding = { what: w, points: [] }; chosen = null; panel(); hint(); dirty = true; canvas.focus(); }));
-for (const [k, [name, col]] of Object.entries(LAYERS)) { const l = document.createElement("label"), i = document.createElement("input"), s = document.createElement("i"); i.type = "checkbox"; i.checked = true; i.onchange = () => { shown[k] = i.checked; dirty = true; }; s.className = "swatch"; s.style.background = col; l.append(i, s, name); $("layers").append(l); }
+// The same for a person: neighbouring points of the road are one change.
+function changes() {
+  const out = [], d = diff();
+  const roads = (name, differs, more, putBack, sideOf) => {
+    const at = S.nodes.map((n, k) => differs(n, B.nodes[k])); let k0 = at.indexOf(false); if (k0 < 0) k0 = 0;
+    for (let i = 0; i < N; i++) { const k = (k0 + i) % N; if (!at[k]) continue; let m = 0; while (i + m + 1 < N && at[(k + m + 1) % N]) m++; const all = Array.from({ length: m + 1 }, (_, j) => (k + j) % N); out.push({ name, at: B.nodes[(k + (m >> 1)) % N].at, more: [m ? `${metre(k)}\u2013${metre((k + m) % N)} m` : "", more(all)].filter(Boolean).join(", "), pick: () => ({ what: "node", k, side: sideOf, more: m, p: -1 }), back: () => all.forEach(j => S.nodes[j] = { ...S.nodes[j], ...putBack(B.nodes[j]) }) }); i += m; }
+  };
+  const most = (all, f) => all.reduce((a, k) => { const v = f(S.nodes[k], B.nodes[k]); return Math.abs(v) > Math.abs(a) ? v : a; }, 0), sign = v => (v > 0 ? "+" : "") + v.toFixed(2);
+  for (const [s, name] of [["l", "Left"], ["r", "Right"]]) {
+    roads(`${name} edge moved`, (n, f) => n[s] !== f[s], all => { const v = most(all, (n, f) => n[s] - f[s]); return `${Math.abs(v).toFixed(2)} m ${v > 0 ? "out" : "in"}`; }, f => ({ [s]: f[s] }), s);
+    for (const on of [true, false]) roads(`${name} kerb ${on ? "added" : "removed"}`, (n, f) => n["k" + s] !== f["k" + s] && n["k" + s] === on, () => "", f => ({ ["k" + s]: f["k" + s] }), s);
+  }
+  roads("Height changed", (n, f) => n.z !== f.z, all => sign(most(all, (n, f) => n.z - f.z)) + " m", f => ({ z: f.z }), "l"); roads("Bank changed", (n, f) => n.bank !== f.bank, all => sign(most(all, (n, f) => n.bank - f.bank)) + "°", f => ({ bank: f.bank }), "l");
+  for (const { w, k, t } of d.new) out.push({ name: `${NAMES[w]} added`, more: w === "trees" ? "" : named(w, t), at: anchor(w, t), pick: () => ({ what: w, k, p: -1 }), back: () => S[w].splice(k, 1) });
+  for (const { w, k, t, f } of d.changed) out.push({ name: `${NAMES[w]} changed`, more: w === "trees" ? "" : named(w, f) === named(w, t) ? named(w, t) : `${named(w, f)}, now ${named(w, t).toLowerCase()}`, at: anchor(w, t), pick: () => ({ what: w, k, p: -1 }), back: () => S[w][k] = before()[w][t.nr] });
+  for (const { w, f, nr } of d.gone) out.push({ name: `${NAMES[w]} removed`, more: w === "trees" ? "" : named(w, f), at: anchor(w, f), back: () => { const i = S[w].findIndex(t => t.nr > nr); S[w].splice(i < 0 ? S[w].length : i, 0, before()[w][nr]); } });
+  if (JSON.stringify(S.pit) !== JSON.stringify(B.pit)) out.push({ name: `Pit lane ${!B.pit ? "added" : S.pit ? "changed" : "removed"}`, at: (S.pit || B.pit).points[0], pick: S.pit && (() => ({ what: "pit", k: 0, p: -1 })), back: () => S.pit = B.pit });
+  return out;
+}
+
+// --- keeping: in this browser at once, in the file when asked ---
+const KEY = "circuit page " + B.id, hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) | 0; return h; }, KNOWN = {}; for (const w of ["nodes", ...LISTS]) KNOWN[w] = new Map(opened[w].map((t, k) => [t, k]));
+const OPENED = hash(JSON.stringify(D.now)); let inFile = JSON.stringify(fixes()), handle = null, told = "";
+function store(f) { const s = { pit: S.pit, done: S.done }; for (const w of ["nodes", ...LISTS]) s[w] = S[w].map(t => KNOWN[w].get(t) ?? t); try { localStorage.setItem(KEY, JSON.stringify({ opened: OPENED, s, fix: f, saved: JSON.stringify(f) === inFile })); } catch (e) { } }
+function changed() { told = ""; store(fixes()); side(); panel(); tools(); }
+function saved(list) {
+  const same = JSON.stringify(fixes()) === inFile, n = list.length; $("save").disabled = same; $("save").className = same ? "" : "main";
+  $("save").textContent = same || !n ? "Save" : `Save ${n} change${n > 1 ? "s" : ""}`; $("saved").replaceChildren(...told);
+}
+const asText = f => "{\n" + Object.entries(f).map(([k, v]) => ` ${JSON.stringify(k)}: ` + (Array.isArray(v) && v.length ? "[\n" + v.map(e => "  " + JSON.stringify(e)).join(",\n") + "\n ]" : JSON.stringify(v))).join(",\n") + "\n}\n";
+const command = `circuit build ${D.recipe.replace(/\.toml$/, "")}`;
+async function put(f) {
+  const text = asText(f);
+  // Where the browser can write a file by itself, it goes straight beside the recipe, and the next time without asking.
+  if (window.showSaveFilePicker) {
+    try { handle ||= await showSaveFilePicker({ id: "circuit", suggestedName: D.file, types: [{ description: "Corrections", accept: { "application/json": [".json"] } }] }); const w = await handle.createWritable(); await w.write(text); await w.close(); return [`Saved as ${handle.name}. It belongs beside ${D.recipe}. Then run `, el("code", command)]; }
+    catch (e) { handle = null; if (e.name === "AbortError") return null; }
+  }
+  const a = el("a", undefined, { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: D.file }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  return [`${D.file} is in your downloads.`, el("ol", [el("li", `Move it beside ${D.recipe}. If there is an older one, replace it.`), el("li", ["Run ", el("code", command)])])];
+}
+async function save() { const f = fixes(), said = await put(f); if (!said) return; inFile = JSON.stringify(f); store(f); told = said; side(); }
+$("save").onclick = save;
+try {
+  const k = JSON.parse(localStorage.getItem(KEY));
+  if (k && k.opened === OPENED) { S = { pit: k.s.pit, done: k.s.done }; for (const w of ["nodes", ...LISTS]) S[w] = k.s[w].map(t => typeof t === "number" ? opened[w][t] : t); }
+  else if (k && !k.saved) { const box = $("old"), end = () => { box.hidden = true; localStorage.removeItem(KEY); }; box.hidden = false; box.append(el("p", "Corrections from an older version of this page were never saved."), row(button("Save them", async () => { if (await put(k.fix)) end(); }), button("Throw away", end, "quiet"))); }
+} catch (e) { }
+
+// --- what is on the map ---
+const SHOW = [["picture", "Photo", ""], ["edges", "Left and right edge", `<path d="M1 4h24" stroke="${LEFT}" stroke-width="2"/><path d="M1 10h24" stroke="${RIGHT}" stroke-width="2"/>`], [null, "Hard to see", `<circle cx="13" cy="7" r="4" fill="${DIM}"/>`], [null, "Kerb", `<path d="M1 7h24" stroke="${KERB}" stroke-width="5"/>`], ["areas", "Ground", '<path d="M2 2h22v10H2z" fill="#7fb0ff50" stroke="#7fb0ff"/>'], ["walls", "Walls and fences", '<path d="M1 7h24" stroke="#ff50ff" stroke-width="2"/>'], [null, "In doubt", '<path d="M1 7h24" stroke="#ff50ff" stroke-width="2" stroke-dasharray="6 4"/>'], ["houses", "Buildings", `<path d="M2 2h22v10H2z" fill="${HOUSE}50" stroke="${HOUSE}"/>`], ["trees", "Trees", `<circle cx="13" cy="7" r="5" fill="none" stroke="${TREE}"/>`], ["pit", "Pit lane", '<path d="M1 7h24" stroke="#ffffff50" stroke-width="9"/><path d="M1 7h24" stroke="#fff" stroke-width="1.500"/>'], ["weak", "To check", `<circle cx="13" cy="7" r="6" fill="${MARK}"/>`]];
+function layers() {
+  const box = $("layers"); box.replaceChildren(box.firstElementChild);
+  for (const [k, name, art] of SHOW) { const s = el("span"); s.innerHTML = art && `<svg viewBox="0 0 26 14">${art}</svg>`; if (!k) { box.append(el("div", [el("span"), s, name])); continue; } const i = el("input", undefined, { type: "checkbox", checked: shown[k] }); i.onchange = () => { shown[k] = i.checked; dirty = true; }; box.append(el("label", [i, s, name])); }
+}
+for (const [a, b] of [["Drag, wheel", "Move the map, zoom"], ["Click", "Choose a thing"], ["Drag a white point", "Move it; a small one adds a point"], ["Drag a road point", "Move the edge"], ["Shift and click", "Choose the edge up to here"], ["Enter", "Yes, next place"], ["N, P", "Next, previous place"], ["← →", "Along the lap"], ["0", "Whole lap"], ["H, held down", "Photo only"], ["V, 1 to 5", "Select, or draw ground, wall, building, tree, pit lane"], ["K", "Kerb on or off"], ["Del", "Remove"], ["Ctrl Z, Ctrl Y", "Undo, redo"], ["Ctrl S", "Save"]]) $("help").querySelector("table").append(el("tr", [el("td", a), el("td", b)]));
 
 // --- the beginning ---
-document.title = D.name; $("name").textContent = D.name; $("facts").textContent = `${D.found.lap_m} m, ${D.found.nodes.length} points, ${S.areas.length} pieces of ground, ${S.walls.length} walls, ${S.houses.length} buildings, ${S.trees.length} trees`;
-try { const k = JSON.parse(localStorage.getItem(KEY)); if (k && k.from === first.length) S = k.s; } catch (e) { }
-const xs = S.nodes.map(n => n.at[0]), ys = S.nodes.map(n => n.at[1]); X = (Math.min(...xs) + Math.max(...xs)) / 2; Y = (Math.min(...ys) + Math.max(...ys)) / 2;
-Z = Math.min(canvas.clientWidth / (Math.max(...xs) - Math.min(...xs) + 120), canvas.clientHeight / (Math.max(...ys) - Math.min(...ys) + 120));
-image.onload = () => dirty = true; image.src = D.picture; panel(); list(); count(); hint(); paint();
+document.title = D.name; 
+W = canvas.clientWidth; H = canvas.clientHeight; { const [at, z] = whole(); [X, Y] = at; Z = z; }
+$("layers").open = innerHeight > 860; image.onload = () => dirty = true; image.src = D.picture; layers(); panel(); side(); hint(); paint();
 </script>
 </html>

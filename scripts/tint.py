@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 
-from fixes import corrected, drawn
+from fixes import told
 from ground import Grid, fill
 from road import even
 from ronfile import parse
@@ -205,8 +205,7 @@ def tint(recipe, folder, place):
     file, note = place / "map.map.ron", folder / "tint.json"
     if not file.is_file():
         raise SystemExit(f"{file} is not there: run 'write' first")
-    t, _ = corrected(json.loads((folder / "trace.json").read_text()), recipe["corrections"])
-    t, by_hand = drawn(t, recipe)
+    t, by_hand, *_ = told(recipe, folder)
     given = by_hand.get("tint")
     names = [(given or {}).get(k) or f"ground_{v}.png" for k, v in (("colour", "tint"), ("kind", "kind"))]
     # Pictures that somebody made with more care are not painted over.

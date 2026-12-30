@@ -661,7 +661,7 @@ rough_line = {[[float(a), float(b)] for a, b in zip(lat, lon)]}\n[laser]\nfolder
         recipe.write_text(text.replace("land_m = 60", "land_m = 60\nunder_bridges = [[[9000, 0], [9010, 0], [9010, 9]]]"))
         assert "under_bridges" in run("write", recipe, *work, *out, good=False)
 
-        # --- drawn by a person as a whole: it takes the place of what was found, in its order ---
+        # --- drawn by a person as a whole: it takes the place of what was found, in its order; what was corrected on the page stays, on top ---
         a, b = (c[np.searchsorted(along, v)].tolist() for v in (100, 160))
         recipe.with_suffix(".drawn.json").write_text(json.dumps({
             "areas": [{"name": "mine", "kind": "Paint", "colour": "sea", "strip": ["left", b, a, 0.9, 1.9]}, {"name": "bed", "kind": "Pebbles", "points": [[0, 0], [9, 0], [9, 9]]}],
@@ -670,11 +670,11 @@ rough_line = {[[float(a), float(b)] for a, b in zip(lat, lon)]}\n[laser]\nfolder
         recipe.write_text(text.replace("land_m = 60", 'land_m = 60\ndrawn = "bean.drawn.json"\nleast_tree_m = 2\nhills = [[300, 0, 20, 80, 60, 10]]\nstand_in = { Pebbles = "Gravel", sea = "blue" }\nsurface = "GoldGrass"\ntrees = ["oak", "scrub"]\nareas_to_the_road = true\nno_repairs = true'))
         run("write", recipe, *work, *out)
         two = (folder / "map.map.ron").read_text()
-        band = re.search(r'id: "mine0", surface: Painted, colour: Some\("blue"\), shape: Band\(side: Left, from: ([\d.]+), to: ([\d.]+), inner: 0.9, outer: 1.9\)', two)
+        band = re.search(r'id: "mine1", surface: Painted, colour: Some\("blue"\), shape: Band\(side: Left, from: ([\d.]+), to: ([\d.]+), inner: 0.9, outer: 1.9\)', two)
         assert band and 50 < (float(band[2]) - float(band[1])) * found["lap_m"] / len(nodes) < 70, two[two.index("areas:"):][:600]
         assert all(w in two for w in ("surface: GoldGrass,", 'tree_kinds: ["oak", "scrub"],', "areas_to_the_road: true,", "no_repairs: true,")), two[-900:]
         assert two.count("kind: Concrete") == 1 and 'colour: Some("red"), fenced: true),' in two, "a painted wall may be short, a plain bit is a crumb"
-        assert two.index("mine0") < two.index("bed1") and "surface: Gravel" in two and two.count("look: ") == 1 and "(1.0, 20.0, 2.0)" in two and "(at: (300.0, 0.0), height: 20.0" in two, two[-900:]
+        assert two.index('"a0", surface: Painted, colour: Some("red")') < two.index("mine1") < two.index("bed2") and "kind: Steel" in two and "surface: Gravel" in two and two.count("look: ") == 1 and "(1.0, 20.0, 2.0)" in two and "(at: (300.0, 0.0), height: 20.0" in two, two[-900:]
         text = text.replace("land_m = 60", f"land_m = 60\nunder_bridges = [{level}]")
         recipe.write_text(text)
 

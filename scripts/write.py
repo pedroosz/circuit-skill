@@ -19,7 +19,7 @@ import things
 import town
 from blender import foot, steps
 from check import CROWN, crown_shape
-from fixes import between, corrected, drawn, edge
+from fixes import between, edge, told
 from ground import Grid, known
 from limits import MOST, why_not
 from shape import crosses, dense
@@ -72,12 +72,9 @@ def on_one_level(outline, found):
 
 
 def write(recipe, folder, to):
-    found = json.loads((folder / "trace.json").read_text())
-    t, lost = corrected(found, recipe["corrections"])
+    t, by_hand, lost, _ = told(recipe, folder)
     for what in lost:
         print(f"correction not used, nothing of that kind is there any more: {what}")
-    t, by_hand = drawn(t, recipe)
-    t = strips.onto_map(t, recipe)
     way = strips.way_of(t["nodes"])
     t = things.kinds(t, recipe, way)
     listed = things.read(recipe).get("thing", [])
@@ -151,7 +148,7 @@ def write(recipe, folder, to):
         lane = (f'        (id: "pit", surface: Asphalt, shape: Path(points: {points(t["pit"]["points"])}, width: {number(t["pit"]["width"])})),')
     ground = [a for a in t["areas"] if len(a["points"]) >= 3]
     # Small ones first, so that an island in a yard shows; drawn by hand before found. The file of `drawn` has its own order.
-    if any("was" in a for a in ground):
+    if by_machine := any("was" in a for a in ground):
         ground.sort(key=lambda a: ("was" in a, a.get("of") or abs(beside.size_of(a["points"]))))
     if len(ground) > MOST["areas"] - 1:
         keep = sorted(ground, key=lambda a: abs(beside.size_of(a["points"])))[-(MOST["areas"] - 1) :]
@@ -161,8 +158,8 @@ def write(recipe, folder, to):
     for k, a in enumerate(ground):
         kind = f'Painted, colour: Some({text(a.get("colour") or "blue")})' if a["kind"] == "Paint" else a["kind"]
         name = f"{a.get('name', 'a')}{k}"
-        # The pit lane lies over every ground, and paint that a person drew over the pit lane.
-        if lane and not (a["kind"] == "Paint" and "was" not in a):
+        # The pit lane lies over every ground, and paint that a person drew over the pit lane; so does what the page put on top of a drawn file.
+        if lane and not (a["kind"] == "Paint" and "was" not in a or "page" in a and not by_machine):
             areas.append(lane)
             lane = None
         if "strip" in a:

@@ -28,7 +28,7 @@ You need two things: **heights** and a **picture from above**. Look for them sep
 
 ### What `fetch` tells you
 
-`fetch` names the step your data is on. So does the page `look.html`:
+`fetch` names the step your data is on:
 
 | Step | Data | Result |
 |---|---|---|

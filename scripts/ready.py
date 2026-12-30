@@ -21,7 +21,7 @@ from scipy.spatial import cKDTree
 
 import strips
 import things
-from fixes import corrected, drawn
+from fixes import told
 from shape import crosses, dense
 
 STEPS = {1: "gathered", 2: "parsed", 3: "inventory"}
@@ -83,9 +83,7 @@ def gathered(recipe, folder):
 
 def whole(recipe, folder):
     """The trace with everything a person has said about it, as `write` takes it; and the road metre by metre."""
-    t, _ = corrected(json.loads((folder / "trace.json").read_text()), recipe["corrections"])
-    t, _ = drawn(t, recipe)
-    t = strips.onto_map(t, recipe)
+    t, *_ = told(recipe, folder)
     way = strips.way_of(t["nodes"])
     return things.kinds(t, recipe, way), way
 

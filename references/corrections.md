@@ -17,32 +17,48 @@ Correct the road's edges first. Everything beside the road is measured from them
 
 ## The page
 
-`circuit look NAME` makes `look.html` in the work folder. Open it in a browser. Nothing leaves your machine, and the browser keeps unsaved work.
+`circuit look NAME` makes `look.html` in the work folder. Open it in a browser. Nothing leaves your machine, and the browser remembers unsaved work.
 
-![The page in a browser: the photo with the traced lines on it, and a list of doubtful places on the left](../images/page.jpg)
+![The page in a browser: the photo with the traced lines on it, the places to check on the left, the chosen road edge on the right](../images/page.jpg)
 
-*A first pass, before any correction. Cyan and red are the road's edges, yellow the kerbs, pink the walls, white the pit lane. Orange circles are the places the tool is not sure of.*
+*A first pass, before any correction. The panel "On the map" says what each colour means and hides what is in the way.*
+
+### Step by step
+
+1. Press "Go through .. places". These are the places where the tool was not sure.
+2. Compare the lines with the photo. Hold `H` to see the photo alone.
+3. If something is wrong, drag it to the right place.
+4. Answer the question. That ticks the place and goes to the next one. Enter means yes.
+5. Look along the rest of the lap with the arrow keys. The tool can also be wrong where it was sure.
+6. Press "Save". Put `NAME.fix.json` beside the recipe. Some browsers can write it there directly.
+7. Run `circuit build NAME`.
+
+The tab "Changes" lists all you changed. Each change can be put back by itself.
+
+### Changing things
 
 | Do this | To |
 |---|---|
-| Drag, or turn the wheel | Move around, or zoom |
-| `N` | Jump to the next doubtful place. Tick it once you have looked |
-| Click a thing, drag its points | Change it. Choose its kind on the left |
-| Delete | Remove a point or the whole thing |
-| Drag a road edge | Move it |
-| `K` on the road | Set a kerb |
-| Shift and a click | Choose a whole stretch |
-| "Draw something new", then click points | Add something. Enter ends it |
-| Ctrl Z | Undo |
+| Click a thing | Choose it. Its kind and size appear on the right |
+| Drag a white point | Move it. The small points between add a new one |
+| Drag a point of the road | Move the road's edge. Zoom in until you see the points |
+| Shift and a click | Choose the edge from the last point to this one |
+| `K` | Set or remove a kerb at the chosen edge |
+| `1` to `5` | Draw ground, a wall, a building, a tree or the pit lane |
+| Delete | Remove the chosen point or thing |
+| Ctrl Z, Ctrl Y | Undo, redo |
 
-When you are done, press "Save corrections". Put the file `NAME.fix.json` beside the recipe.
+The `?` in the toolbar shows all keys.
+
+- **New ground** lies on top of what is there. To join the road, draw it a little under the road's edge.
+- **What you change here always counts.** It goes on top of [the strips](#read-off-the-strips) and of [a drawn file](#drawing-everything-yourself).
 
 ### Gaps in walls
 
 A rail is so thin that the laser often misses parts of it. A dotted line shows where a wall might continue.
 
-- If the photo shows a dark line there, draw it.
-- If there is a gate or nothing, tick the place.
+- If the photo shows a dark line there, press "Draw it".
+- If there is a gate or nothing, press "No wall".
 
 `build` names the gaps that nobody looked at.
 
@@ -124,7 +140,7 @@ Which barrier it is exactly goes into the [list of things](#what-stands-there).
 
 You can also draw all grounds, walls, houses or trees over the photo with a tool of your own. Name the file with `drawn` in the recipe: `recipes/NAME.drawn.json`.
 
-Each list in it replaces what `trace` found of that kind. What is not in the file stays. All places are metres east and north of `where`.
+Each list in it replaces what `trace` found of that kind. What is not in the file stays. Corrections made on [the page](#the-page) stay too, on top of your drawing. All places are metres east and north of `where`.
 
 | Key | What it holds |
 |---|---|
