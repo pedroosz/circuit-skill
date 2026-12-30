@@ -2,6 +2,18 @@
 
 Turn a real race track or road into an editable Blender scene, using open data: laser surveys, aerial photos, height models and OpenStreetMap.
 
+![A finished track in Blender: a hairpin round a lake, with kerbs, run-off, tyre walls, buildings and trees](images/result.jpg)
+
+The same place at each step:
+
+| ![Aerial photo of a hairpin and a lake](images/1-photo.jpg) | ![The same place as heights from a laser survey](images/2-laser.jpg) |
+|---|---|
+| **An aerial photo** shows the road's edges, kerbs and paint. | **A laser survey** gives the height of everything, down to the fences. |
+| ![The photo with coloured lines along the road, walls and buildings](images/3-lines.jpg) | ![The finished model from above](images/4-model.jpg) |
+| **The lines** are found by the tool, then corrected by hand or by an agent. | **The Blender file** is built from those lines and stays editable. |
+
+The tool finds the road and a first guess of what stands beside it. Here the walls, run-off and buildings were then drawn over the photo, which is the part that takes time.
+
 ### 1. Getting started
 
 1.1 [Installing](references/start.md#install)\

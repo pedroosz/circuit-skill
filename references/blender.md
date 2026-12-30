@@ -23,6 +23,10 @@ Compare both pictures with the photo. Two things to know:
 
 `circuit build NAME` makes the whole track as editable curves, outlines and points, with Geometry Nodes on them. **Move a point of `Road_Main_Spline`, and everything beside the road follows.**
 
+![Blender's window with a finished track, and the road's settings on the right](../images/blender.jpg)
+
+*The road is chosen. Its settings, such as the kerbs' width and height, are on the right.*
+
 | | |
 |---|---|
 | **Units** | Metres. x is east, y is north, zero is the map's zero |

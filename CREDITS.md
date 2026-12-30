@@ -12,6 +12,8 @@ Everything here was written and modelled for this skill and is under the GPL-3.0
 
 They were made smaller and their colours changed. The 75 models, all other pictures and the boards' words are our own.
 
+**The pictures in `images/`** were made with the tool. They show data in the public domain: an aerial photo of the National Agriculture Imagery Program (USDA) and laser points of the 3D Elevation Program (USGS). Some streets and houses in them are from OpenStreetMap, (c) OpenStreetMap contributors, ODbL 1.0.
+
 **Not in this folder, installed by you:** numpy (BSD-3-Clause), scipy (BSD-3-Clause), pillow (MIT-CMU), pyproj (MIT), laspy (BSD-2-Clause), lazrs (MIT), shapely (BSD-3-Clause, with GEOS, LGPL-2.1), opencv-python-headless (MIT, with OpenCV, Apache-2.0, only for `way.py like`), Blender (GPL).
 
 **Data that the tools fetch when you ask them to** belongs to its makers: OpenStreetMap contributors (ODbL 1.0); Copernicus DEM GLO-30, (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018,

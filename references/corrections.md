@@ -19,6 +19,10 @@ Correct the road's edges first. Everything beside the road is measured from them
 
 `circuit look NAME` makes `look.html` in the work folder. Open it in a browser. Nothing leaves your machine, and the browser keeps unsaved work.
 
+![The page in a browser: the photo with the traced lines on it, and a list of doubtful places on the left](../images/page.jpg)
+
+*A first pass, before any correction. Cyan and red are the road's edges, yellow the kerbs, pink the walls, white the pit lane. Orange circles are the places the tool is not sure of.*
+
 | Do this | To |
 |---|---|
 | Drag, or turn the wheel | Move around, or zoom |
@@ -51,6 +55,10 @@ Go through all of them. The photo shows the white line. Where the traced edge is
 ## Read off the strips
 
 The pictures in `strips/` show the road pulled straight. One picture covers 300 m of the lap and 45 m to each side. The road runs through the middle, with its left side above and its right side below.
+
+![A hairpin pulled straight, with a grid in metres](../images/strip.jpg)
+
+*Metres 300 to 610 of a lap, with a hairpin in the middle.*
 
 This makes places easy to write down. Two numbers are enough:
 
