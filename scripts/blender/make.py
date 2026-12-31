@@ -41,6 +41,7 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 import fit  # noqa: E402
 import foot  # noqa: E402
 import steps  # noqa: E402
+import surfaces  # noqa: E402
 import nodes as G  # noqa: E402
 from graph import set_input  # noqa: E402
 from parts import GROUND, area, blocks_of, collection, guide, material, put, shown, wall  # noqa: E402
@@ -112,6 +113,7 @@ def picture(name):
 
 LANDS = ("grass", "dry_grass", "pale_earth", "gold_grass")
 TINT = LAND.get("tint")
+PHOTO = {}  # pictures of the place that the ground's materials take
 kinds = None
 if TINT:
     im, px = picture(TINT.get("kind") or "-")
@@ -120,33 +122,21 @@ if TINT:
         bpy.data.images.remove(im)
     im, px = picture(TINT.get("colour") or "-")
     if im:
-        im.colorspace_settings.name = "sRGB"
-        # Over its last 60 m the picture runs out into the land round about.
-        down, along = (np.minimum(np.arange(k), np.arange(k)[::-1]) * TINT["cell_m"] / 60 for k in px.shape[:2])
-        px[..., 3] = np.clip(np.minimum.outer(down, along), 0, 1)
-        im.alpha_mode = "CHANNEL_PACKED"
-        im.pixels.foreach_set(px.ravel())
-        im.pack()
         big = np.array(TINT["size"], float) * TINT["cell_m"]
+        where = (*map(float, TINT["at"]), *big.tolist())
         # Beyond the picture the land has the mean of its rim.
         rim = np.concatenate([px[:8].reshape(-1, 4), px[-8:].reshape(-1, 4), px[:, :8].reshape(-1, 4), px[:, -8:].reshape(-1, 4)])[:, :3]
-        rim = np.where(rim <= 0.04045, rim / 12.92, ((rim + 0.055) / 1.055) ** 2.4).mean(0).tolist()
-        for name in LANDS:
-            m = material(name)
-            t, b = m.node_tree, m.node_tree.nodes["Principled BSDF"]
-            where = t.nodes.new("ShaderNodeNewGeometry")
-            lie = t.nodes.new("ShaderNodeMapping")
-            lie.inputs["Scale"].default_value = (1 / big[0], 1 / big[1], 0)
-            lie.inputs["Location"].default_value = (-TINT["at"][0] / big[0], -TINT["at"][1] / big[1], 0)
-            tex = t.nodes.new("ShaderNodeTexImage")
-            tex.image, tex.extension = im, "CLIP"
-            mix = t.nodes.new("ShaderNodeMix")
-            mix.data_type = "RGBA"
-            mix.inputs[6].default_value = (*rim, 1)
-            for x, n in zip((-1100, -900, -650, -300), (where, lie, tex, mix)):
-                n.location = (x, 200)
-            for a, z in ((where.outputs["Position"], lie.inputs["Vector"]), (lie.outputs[0], tex.inputs[0]), (tex.outputs["Alpha"], mix.inputs[0]), (tex.outputs["Color"], mix.inputs[7]), (mix.outputs[2], b.inputs["Base Color"])):
-                t.links.new(a, z)
+        PHOTO["rim"] = np.where(rim <= 0.04045, rim / 12.92, ((rim + 0.055) / 1.055) ** 2.4).mean(0).tolist()
+        # The sharp one, if there was a sharp photo.
+        for what, name, space in (("land", "ground_photo.jpg", "sRGB"), ("worn", "ground_worn.jpg", "Non-Color")):
+            sharp = picture(name)[0]
+            if sharp or what == "land":
+                sharp = sharp or im
+                sharp.colorspace_settings.name = space
+                sharp.pack()
+                PHOTO[what] = (sharp, where)
+        if PHOTO["land"][0] != im:
+            bpy.data.images.remove(im)
     else:
         say("the pictures of the land's colours are not there ('tint' makes them): it has the colour of its kind")
 blocks_of("kerb", LAND.get("kerb_colours") or ["red", "white"])
@@ -1499,6 +1489,7 @@ sp.select_set(True)
 notes = [(o.name, w.message) for o in scene.objects for m in o.modifiers if m.type == "NODES" for w in m.node_warnings]
 if notes:
     say(f"{len(notes)} warnings of the nodes, the first: {notes[0][0]}: {notes[0][1]}")
+surfaces.dress(PHOTO)
 # Models that this circuit does not use stay out of the file.
 for o in [o for o in bpy.data.objects if not o.users_collection]:
     bpy.data.objects.remove(o)

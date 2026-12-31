@@ -1,5 +1,6 @@
 """tint: the bare land's own colours and what grows on it, as two small pictures out of the photo, one point for 4 m. Trees and their
-shadows, roofs, roads, water, everything drawn on the land are left out, and the ground round about goes on under them."""
+shadows, roofs, roads, water, everything drawn on the land are left out, and the ground round about goes on under them.
+Out of a sharp photo come two large pictures more: the same land with all that the photo shows of it, and how worn the paved ground is."""
 
 import json
 import re
@@ -16,6 +17,8 @@ from ronfile import parse
 
 CELL = 4.0
 MOST = 2048  # columns and rows that a map takes
+SHARP, WORN = "ground_photo.jpg", "ground_worn.jpg"  # as large as the other two; for Blender alone, no map names them
+WIDEST = 8192  # columns and rows of the sharp picture
 LIGHT = np.float32([0.2126, 0.7152, 0.0722])
 # How bright land is as a rule: green 0.115, golden 0.16. A photo is made as bright as its maker liked, so its middle is put here.
 GREEN, GOLDEN = 0.115, 0.16
@@ -112,8 +115,10 @@ def land_only(rgb, grid, t, coarse, woods=()):
     colour = 1 - seen.min(2) / seen.max(2)
     # Haze lies as an even veil over all, most of it blue; the darkest shadows show how much. Without shadows it cannot be told.
     dark, usual = np.percentile(rgb[has][::7], (0.5, 50), axis=0).astype("f4")
-    rgb = np.maximum(rgb - np.minimum(0.8 * dark, 0.2 * usual), 1e-4)
-    rgb *= grey_road(rgb, grid, even(np.array([n["at"] for n in t["nodes"]])))
+    haze = np.minimum(0.8 * dark, 0.2 * usual)
+    rgb = np.maximum(rgb - haze, 1e-4)
+    grey = grey_road(rgb, grid, even(np.array([n["at"] for n in t["nodes"]])))
+    rgb *= grey
     y = rgb @ LIGHT
     r, g, b = np.moveaxis(rgb, 2, 0)
     middle = np.array([n["at"] for n in t["nodes"]])
@@ -138,16 +143,20 @@ def land_only(rgb, grid, t, coarse, woods=()):
     wide = np.repeat(np.repeat(wide, s, 0), s, 1)
     wide = np.pad(wide, ((0, grid.h - wide.shape[0]), (0, grid.w - wide.shape[1])), "edge")
     soft = nd.gaussian_filter(y, 0.7 / grid.cell) if not coarse else y
-    bad |= grow(soft < 0.62 * wide, 1.5) | grow(soft > 2.6 * wide, 2)
+    crowns = grow(soft < 0.62 * wide, 1.5) | grow(soft > 2.6 * wide, 2)
+    bad |= crowns
     # Water, blue and red roofs, green and turquoise paint: nothing that grows is so poor in red.
-    bad |= grow((b > 0.9 * g) | (r > 1.8 * g) | (r < 0.42 * g), 2)
+    roofs = grow((b > 0.9 * g) | (r > 1.8 * g) | (r < 0.42 * g), 2)
+    bad |= roofs
+    # Rock, tracks and gravel are no colour of the land, but they are the ground: the sharp picture keeps them.
+    hidden = ~has | known | (far < half - 1) | crowns | roofs
     # Asphalt and concrete have hardly a colour. Where the whole land has little, less counts as none.
     colour = nd.gaussian_filter(colour, 0.5 / grid.cell) if not coarse else colour
     usual = float(np.median(colour[~bad])) if (~bad).any() else 0.4
     bad |= grow(nd.binary_opening(colour < min(0.2, 0.6 * usual)), 2)
     # Gravel beside the lap that nobody drew.
     bad |= (far < 60) & grow(nd.binary_opening(soft > 1.45 * wide, iterations=max(1, round(1.5 / grid.cell))), 3)
-    return rgb, ~bad, has
+    return rgb, ~bad, has, {"hidden": hidden, "haze": haze, "grey": grey, "far": far, "half": half}
 
 
 def onto_cells(rgb, ok, grid, at, size):
@@ -201,6 +210,89 @@ def kinds(rgb):
     return nd.median_filter(kind, 3)
 
 
+def between(cells, at, x, y):
+    """The picture of 4 m a point, softly, at these places of the map."""
+    i = np.clip((x - at[0]) / CELL - 0.5, 0, cells.shape[1] - 1.001)
+    j = np.clip((at[1] + cells.shape[0] * CELL - y) / CELL - 0.5, 0, cells.shape[0] - 1.001)
+    b, a = i.astype(int), j.astype(int)
+    u, v = (i - b).astype("f4")[..., None], (j - a).astype("f4")[..., None]
+    return (cells[a, b] * (1 - u) + cells[a, b + 1] * u) * (1 - v) + (cells[a + 1, b] * (1 - u) + cells[a + 1, b + 1] * u) * v
+
+
+def sharp(folder, grid, about, plain, land, bright, at, size):
+    """The land as sharp as the photo has it, in the light and colour of the small picture. Where something hides it stands the small picture's colour with the
+    grain of open land from some metres away. `plain`: the small picture before it was made brighter `bright` times."""
+    p = np.load(folder / "photo.npz")
+    photo, step, (west, _, _, north) = p["rgb"], float(p["step"]), p["box"]
+    lit = np.maximum(linear(None)[:, None] - about["haze"], 1e-4) * about["grey"]  # each of the 256 steps of each colour as light
+    lit = lit.astype("f4")
+    cell = max(step, max(size) * CELL / WIDEST)
+    wide, high = (int(v * CELL / cell) for v in size)
+    x, y = at[0] + (np.arange(wide) + 0.5) * cell, at[1] + size[1] * CELL - (np.arange(high) + 0.5) * cell
+    column = lambda v: np.clip(((v - west) / step).astype(int), 0, photo.shape[1] - 1)
+    row = lambda v: np.clip(((north - v) / step).astype(int), 0, photo.shape[0] - 1)
+    soft = nd.gaussian_filter(about["hidden"].astype("f4"), 0.6)
+    on = lambda x, y: (np.clip(((grid.box[3] - y) / grid.cell).astype(int), 0, grid.h - 1), np.clip(((x - grid.box[0]) / grid.cell).astype(int), 0, grid.w - 1))
+    # From close by first; what lies far away is another meadow. The rims of what hides the land would come again and again, so they give none.
+    ways = [(d * np.cos(a), d * np.sin(a)) for d, a in zip(np.geomspace(9, 160, 22), np.arange(22) * 2.4)]
+    bare = nd.distance_transform_edt(~about["hidden"]) * grid.cell > 3
+    out = np.empty((high, wide, 3), "u1")
+    light = lambda some: np.stack([lit[..., c][some[..., c]] for c in range(3)], -1)
+    for k in range(0, high, 256):
+        q = y[k : k + 256]
+        got = light(photo[np.ix_(row(q), column(x))])
+        v = got @ LIGHT
+        got = bright * (v[..., None] + (got - v[..., None]) * 1.08)
+        gone = np.clip(soft[np.ix_(*on(x, q))] * 2, 0, 1)
+        r, c = np.nonzero(gone > 0)
+        if len(r):
+            px, py, grain = x[c], q[r], np.ones((len(r), 3), "f4")
+            open_ = np.arange(len(r))
+            for dx, dy in ways:
+                there = px[open_] + dx, py[open_] + dy
+                good = bare[on(*there)]
+                sx, sy = there[0][good], there[1][good]
+                grain[open_[good]] = np.clip(light(photo[row(sy), column(sx)]) / np.maximum(between(plain, at, sx, sy), 1e-3), 0.55, 1.7)
+                open_ = open_[~good]
+            much = gone[r, c][:, None]
+            got[r, c] = got[r, c] * (1 - much) + between(land, at, px, py) * grain * much
+        out[k : k + 256] = picture(np.clip(got, 0.01, 0.6))
+    return Image.fromarray(out), cell
+
+
+def worn(rgb, grid, t, about):
+    """How much lighter or darker paved ground is at each place than it is as a rule: rubber, patches, stains. Paint, cars and the shadows of trees are left out."""
+    y = rgb @ LIGHT
+    out = np.ones(y.shape, "f4")
+    shapes = [np.array(filled(grid, [a["points"]])[0]) for a in t["areas"] if a["kind"] not in (*NATURAL, "Paint")]
+    edge = [np.array([np.array(n["at"]) + np.array(n["right"]) * s * n[k] for n in t["nodes"]]) for s, k in ((-1, "l"), (1, "r"))]
+    road = Image.new("1", (int(grid.w), int(grid.h)))
+    pen = ImageDraw.Draw(road)
+    for i in range(len(edge[0])):
+        a = i - 1
+        pen.polygon([tuple(v) for v in grid.pixel(np.array([edge[0][a], edge[0][i], edge[1][i], edge[1][a]]))], fill=1)
+    for on in [*shapes, np.array(road)]:
+        box = nd.find_objects(on.astype("u1"))
+        if not box:
+            continue
+        on, v = on[box[0]], y[box[0]]
+        inner = nd.binary_erosion(on, iterations=max(1, round(0.9 / grid.cell)))
+        if inner.sum() < 50:
+            continue
+        usual = np.median(v[inner])
+        good = inner & (v > 0.55 * usual) & (v < 1.6 * usual)
+        # Against its own neighbourhood of some 30 m: a cloud's shadow or a haze is no wear.
+        w = nd.gaussian_filter(good.astype("f4"), 30 / grid.cell)
+        near = nd.gaussian_filter(np.where(good, v, 0), 30 / grid.cell) / np.maximum(w, 1e-4)
+        ratio = v / np.maximum(near, 1e-4)
+        good &= (ratio > 0.62) & (ratio < 1.4)
+        good = nd.binary_erosion(good, iterations=1)
+        share = nd.gaussian_filter(good.astype("f4"), 0.8)
+        got = nd.gaussian_filter(np.where(good, ratio, 0), 0.5) / np.maximum(nd.gaussian_filter(good.astype("f4"), 0.5), 1e-3)
+        out[box[0]] = np.where(on, 1 + (np.where(good, np.clip(got, 0.6, 1.4), 1) - 1) * share, out[box[0]])
+    return Image.fromarray((np.clip(out / 2, 0, 1) * 255 + 0.5).astype("u1"))
+
+
 def tint(recipe, folder, place):
     file, note = place / "map.map.ron", folder / "tint.json"
     if not file.is_file():
@@ -214,7 +306,7 @@ def tint(recipe, folder, place):
     rgb, grid, coarse = from_above(folder)
     town = place / "town.ron"
     woods = [w for w in parse(town.read_text()).get("woods") or [] if len(w) >= 3] if town.is_file() else []
-    rgb, ok, has = land_only(rgb, grid, t, coarse, woods)
+    rgb, ok, has, about = land_only(rgb, grid, t, coarse, woods)
     if ok.sum() < 0.01 * has.sum():
         raise SystemExit("hardly any bare land is to be seen in the photo: no colours could be taken from it")
     if given:
@@ -230,10 +322,11 @@ def tint(recipe, folder, place):
     seen &= np.bincount(piece.ravel())[piece] >= 6
     if not seen.any():
         raise SystemExit("the photo does not lie where the pictures are to be")
-    land = gone_on(cells, seen)
+    plain = land = gone_on(cells, seen)
     middle = np.median(land[seen], 0)
     dry = np.clip((middle[0] / middle[1] - 1) / 0.3, 0, 1)
-    land *= (GREEN + (GOLDEN - GREEN) * dry) / np.median((land @ LIGHT)[seen])
+    bright = (GREEN + (GOLDEN - GREEN) * dry) / np.median((land @ LIGHT)[seen])
+    land = land * bright
     y = (land @ LIGHT)[..., None]
     land = np.clip(y + (land - y) * 1.08, 0.02, 0.5)
     kind = kinds(land)
@@ -247,6 +340,17 @@ def tint(recipe, folder, place):
         kind[wood] = 0
     Image.fromarray(picture(land)).save(place / names[0], optimize=True)
     Image.fromarray(kind).save(place / names[1], optimize=True)
+    for name in (SHARP, WORN):
+        (place / name).unlink(missing_ok=True)
+    if not coarse and not given and (folder / "photo.npz").is_file():
+        big, cell = sharp(folder, grid, about, plain, land, bright, at, size)
+        big.save(place / SHARP, quality=90)
+        one = worn(rgb, grid, t, about)
+        # The same piece of land as the others show.
+        x0, y0 = (at[0] - grid.box[0]) / grid.cell, (grid.box[3] - at[1] - size[1] * CELL) / grid.cell
+        w, h = (round(v * CELL / grid.cell) for v in size)
+        one.transform((w, h), Image.AFFINE, (1, 0, x0, 0, 1, y0), Image.BILINEAR, fillcolor=128).save(place / WORN, quality=88)
+        print(f"  and the land as sharp as the photo, {cell:.2f} m a point: {SHARP}, {(place / SHARP).stat().st_size / 1e6:.0f} MB")
     made = given or {"colour": names[0], "kind": names[1], "at": at, "cell_m": CELL, "size": size}
     note.write_text(json.dumps(made))
     # The map names them; `write` does it by itself from now on.

@@ -403,6 +403,7 @@ before = {n: shape(n) for n in ("Road_Main_Surface", land)}
 print("QUADS", min(q for v, q in before.values()))
 warned = sum(len(m.node_warnings) for o in bpy.data.objects for m in o.evaluated_get(bpy.context.evaluated_depsgraph_get()).modifiers if m.type == "NODES")
 print("WARNED", warned)
+print("BARE", [m.name for m in bpy.data.materials if m.name in ("road", "road_line", "grass", "gravel", "concrete") and len(m.node_tree.nodes) < 9])
 x, y = road.attributes["position"].data[5].vector[:2]
 v = before[land][0]
 there = v[np.hypot(v[:, 0] - x, v[:, 1] - y).argmin(), :2]  # a point of the land under the road
@@ -420,7 +421,7 @@ print("BESIDE_IT", abs(up[land] - up["Road_Main_Surface"]))
 """)
     said = subprocess.run([program, "-b", "--factory-startup", str(file), "--python-exit-code", "3", "--python", str(look)], capture_output=True, text=True)
     got = dict(re.findall(r"^(QUADS|WARNED|MOVED|BESIDE_IT) (-?[\d.]+)", said.stdout, re.M))
-    assert said.returncode == 0 and float(got["QUADS"]) > 0.9 and got["WARNED"] == "0" and 1 < float(got["MOVED"]) < 4 and float(got["BESIDE_IT"]) < 0.05, said.stdout[-3000:] + said.stderr[-2000:]
+    assert said.returncode == 0 and "BARE []" in said.stdout and float(got["QUADS"]) > 0.9 and got["WARNED"] == "0" and 1 < float(got["MOVED"]) < 4 and float(got["BESIDE_IT"]) < 0.05, said.stdout[-3000:] + said.stderr[-2000:]
     print("the Blender file: live", got)
     terrace(ring, out[-1] if out else t / "out", t, program)
 
@@ -685,6 +686,7 @@ rough_line = {[[float(a), float(b)] for a, b in zip(lat, lon)]}\n[laser]\nfolder
         line = re.search(r"\n        tint: Some\(.*at: \(([-\d.]+), ([-\d.]+)\), cell_m: 4.0, size: \((\d+), (\d+)\)", tinted := (folder / "map.map.ron").read_text())
         colour, kind = (np.asarray(Image.open(folder / f"ground_{v}.png")).astype(int) for v in ("tint", "kind"))
         assert colour.shape == (int(line[4]), int(line[3]), 3) and kind.shape == colour.shape[:2] and re.sub(r"\n +tint: .*", "", tinted) == plain, line
+        assert not (folder / "ground_photo.jpg").exists(), "the laser's colours are not sharp"
         assert (kind == 0).mean() > 0.95 and np.ptp(colour, (0, 1)).max() < 25, "one green field: no road, roof, kerb or tree in it"
         assert (np.median(colour, (0, 1)) @ [[-1, 0], [1, 1], [0, -1]] > [5, 30]).all(), np.median(colour, (0, 1))
         run("write", recipe, *work, *out)

@@ -202,7 +202,7 @@ def trace(recipe, folder):
                 smooth = built.calm(smooth, 2.0, float(recipe["wave_height_m"]), 6)
             side = [wide.at(bare, c[at] + s * right[at] * (r if s > 0 else l)[at][:, None] * 0.6) for s in (-1, 1)]
             bank = savgol_filter((side[1] - side[0]) / (0.6 * (l + r)[at]), 41, 2, mode="wrap") if how == "measured" else np.zeros(len(at))
-            weak.append((0, 0, "height", f"heights come from a model with cells of {wide.cell:g} m: bumps are not in it" + ("" if how == "measured" else ", nor the bank")))
+            weak.append((0, 0, "height", f"heights come from a model with cells of {round(wide.cell, 1):g} m: bumps are not in it" + ("" if how == "measured" else ", nor the bank")))
         else:
             smooth = nd.gaussian_filter1d(smooth, 40, mode="wrap")
             bank = np.zeros(len(at))

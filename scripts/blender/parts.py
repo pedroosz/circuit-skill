@@ -32,6 +32,7 @@ def material(name):
         m = bpy.data.materials.new(name)
         m.use_nodes = m.use_backface_culling = True
         m.diffuse_color = (*colour, 1)
+        m["plain"] = True  # until surfaces.py has dressed it
         b = m.node_tree.nodes["Principled BSDF"]
         for k, v in {"Base Color": (*colour, 1), "Roughness": rough, "Metallic": metal}.items():
             b.inputs[k].default_value = v

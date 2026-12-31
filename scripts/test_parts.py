@@ -640,6 +640,39 @@ def colours():
     print("colours: the road is grey")
 
 
+def sharpened(t):
+    """Out of a sharp photo comes the land as sharp: a tree and the road are gone from it, a path that nobody drew stays, and rubber on the road is told apart."""
+    folder = t / "sharp"
+    folder.mkdir()
+    rng = np.random.default_rng(3)
+    high, wide = 640, 800  # 200 x 160 m
+    rgb = np.clip(np.array([96, 100, 60]) + rng.normal(0, 7, (high, wide, 1)), 0, 255)
+    x, y = (np.arange(wide) + 0.5) * 0.25, 160 - (np.arange(high) + 0.5) * 0.25
+    road = np.abs(y - 80) < 5
+    rgb[road] = 120
+    rgb[np.abs(y - 82) < 1] = 105  # where the wheels go
+    rgb[:, np.abs(x - 150) < 1] = np.where(road[:, None, None], rgb[:, np.abs(x - 150) < 1], [150, 130, 100])
+    tree = np.hypot(*np.meshgrid(x - 60, y - 120)) < 5
+    rgb[tree] = [22, 30, 18]
+    np.savez(folder / "photo.npz", rgb=rgb.astype("u1"), box=[0.0, 0.0, 200.0, 160.0], step=0.25, cell=0.25)
+    ring = {"nodes": [{"at": [float(a), 80.0], "right": [0.0, -1.0], "l": 5.0, "r": 5.0} for a in [*range(0, 201, 4), *range(198, 0, -4)]], "areas": [], "houses": [], "trees": []}
+    seen, grid, coarse = tint.from_above(folder)
+    seen, ok, has, about = tint.land_only(seen, grid, ring, coarse)
+    cells, there = tint.onto_cells(seen, ok, grid, [0, 0], [50, 40])
+    plain = tint.gone_on(cells, there)
+    big, cell = tint.sharp(folder, grid, about, plain, plain * 2, 2.0, [0, 0], [50, 40])
+    got = np.asarray(big).astype(float).mean(2)
+    assert cell == 0.25 and got.shape == (high, wide)
+    grass = got[(y > 130) & (y < 150)][:, 90:300]
+    for where in (tree, np.broadcast_to((np.abs(y - 80) < 3)[:, None], tree.shape)):
+        assert abs(got[where].mean() - grass.mean()) < 8 and got[where].std() > 0.4 * grass.std(), ("the land goes on below, with its grain", got[where].mean(), grass.mean(), got[where].std(), grass.std())
+    assert got[(y > 100) & (y < 150)][:, np.abs(x - 150) < 0.7].mean() > grass.mean() + 20, "the path is there"
+    dark = np.asarray(tint.worn(seen, grid, ring, about)).astype(float) / 127.5
+    row = lambda m: int((160 - m) / grid.cell)
+    assert dark[row(82), 100:300].mean() < 0.95 < 0.99 < dark[row(77.5), 100:300].mean() and abs(dark[row(120)].mean() - 1) < 0.01, (dark[row(82)].mean(), dark[row(77.5)].mean())
+    print("sharpened: the land as the photo has it, without tree and road")
+
+
 def gates(t):
     """Each step waits for the one before; what looks wrong and is right wants a reason; what stands on the road nothing excuses."""
     folder, place = t / "work", t / "circuits/r"
@@ -1459,7 +1492,7 @@ def held(t):
 
 def main(names=()):
     """All parts, or those that are named."""
-    parts = (read_off, corrected, listed, floors, walls_of_houses, ground, edges, asking, units, by_rows, kinds_of_points, hairpin, colours, gates, cuts, followed, wound, stood, repeated, rails, both_ways, grew, crossed, laid, tiles, held)
+    parts = (read_off, corrected, listed, floors, walls_of_houses, ground, edges, asking, units, by_rows, kinds_of_points, hairpin, colours, sharpened, gates, cuts, followed, wound, stood, repeated, rails, both_ways, grew, crossed, laid, tiles, held)
     with tempfile.TemporaryDirectory(prefix="circuit-parts.") as t:
         for part in parts:
             if not names or part.__name__ in names:
