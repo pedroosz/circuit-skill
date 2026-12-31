@@ -66,7 +66,7 @@ That depends on the open data for the place:
 
 ## Limits
 
-- A track cannot cross itself, and tunnels or stacked roads are not supported.
+- A track can cross itself on a bridge or in a tunnel, but not at one height. See [Bridges and tunnels](levels.md).
 - Without a laser survey, barriers and trees have to be added by you or your agent.
 - Roads longer than about 20 km are split into tiles. This is **experimental**: it has been tried on one road, and roadside models such as signs and lamps are not included. See [Long roads](long.md).
 

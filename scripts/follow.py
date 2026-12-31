@@ -31,16 +31,31 @@ TURN = 60.0  # the same for its fall to the side
 ASIDE = 0.95  # so far the inner edge line moves over where the asphalt gives way to concrete and all is painted anew
 
 
-def follow(way, photo, strand, until):
-    """The painted lines from the beginning of a cut's piece over `until` metres of road: [{s, at, ahead, run, lines, rims}], places in the map's metres."""
+def follow(way, photo, strand, until, dark=()):
+    """The painted lines from the beginning of a cut's piece over `until` metres of road: [{s, at, ahead, run, lines, rims}], places in the map's metres. `dark`: from which metre to which of them it runs in a tunnel; the photo shows what lies over it, and the
+    road goes beside the open map's line as it did before the mouth."""
     rows = np.array(strand["rows"], float)
     c, a, s = rows[0, 1:3], np.arctan2(rows[0, 6], rows[0, 5]), rows[0, 0]
     known = [dict(q, seen=s) for q in strand["lines"] if q["share"] > 0.2]
     last = np.array([0.0, 1 / strand["radius_m"] if strand["radius_m"] else 0.0, 0.0])
     lo, hi = strand["lanes_between"]
     room = (lo - 5.5, hi + 6.0)
-    out = []
+    out, beside = [], None
     while True:
+        if any(p < s < q for p, q in dark) and s < until:
+            if beside is None:
+                far = strand["metre"] + s + np.arange(-60, 60.5, 0.5)
+                i = np.hypot(*(way.at(far) - c).T).argmin()
+                h = way.heading(far[i])
+                beside = far[i], float((c - way.at(far[i])) @ [h[1], -h[0]])
+            out.append({"s": s, "c": c, "a": a, "bend": last[1], "rate": 0.0, "lines": [], "rims": [None, None], "matched": 0, "shift": 0.0, "dark": True})
+            beside, s = (beside[0] + NEXT, beside[1]), s + NEXT
+            h = way.heading(beside[0])
+            c, turned = way.at(beside[0]) + beside[1] * np.array([h[1], -h[0]]), np.arctan2(h[1], h[0])
+            last, a = np.array([0.0, ((turned - a + np.pi) % (2 * np.pi) - np.pi) / NEXT, 0.0]), a + (turned - a + np.pi) % (2 * np.pi) - np.pi
+            known = [dict(k, seen=s) for k in known]
+            continue
+        beside = None
         ahead = np.array([np.cos(a), np.sin(a)])
         wide = max(-room[0], room[1]) + 1
         s_, e, rgb = seam.straightened(photo, way.zero, c, ahead, (0.0, last[1], last[2]), REACH, wide)
@@ -176,7 +191,7 @@ def lay_out(found, side, begin, end, long):
     return asbuilt.fit(middle, np.full(len(middle), half), look, closed=False)
 
 
-def paint(way, photo, c, right, first, one_way, room):
+def paint(way, photo, c, right, first, one_way, room, dark=()):
     """What is painted along the finished line: the photo pulled straight along it, a window of 30 m every 10 m: ([(row, lines)], sides of the lanes, rims of the asphalt)."""
     fine = np.arange(0, len(c) - 1, seam.ALONG)
     e = np.arange(room[0] - 1, room[1] + 1, seam.ACROSS)
@@ -187,6 +202,8 @@ def paint(way, photo, c, right, first, one_way, room):
     for i in range(0, len(fine), every):
         k = slice(max(i - reach, 0), min(i + reach, len(fine)))
         lines, *rims, _ = seam.lines_in(photo.at(p[k, None] + e[None, :, None] * r[k, None] + way.zero), e, room)
+        if any(p < i * seam.ALONG < q for p, q in dark):
+            lines, rims = [], [None, None]
         out.append((i * seam.ALONG, lines, rims))
     side = sides([q[1:] for q in out], first, one_way)
     rims = [seam.shoulder(lines, [None if np.isnan(v) else v for v in s], rim, one_way) for (_, lines, rim), s in zip(out, side)]
@@ -355,16 +372,19 @@ def make(way, name):
             raise SystemExit(f"{name}: at metre {a:.0f} or {a + long:.0f} nobody knows the sides of the lanes: name them in the recipe, [[seam]]")
         real = t["road"][0][0] if own else a
         photo.fetch(photo.blocks(way.at(np.arange(real - 160, real + long + 160, 5.0)) + way.zero, 60 if own else 30))
+        through = [] if own else [(p, q) for p, q in read_tunnels(way, name, t, k + 1)]  # metres of the whole road
+        dark = [((p - a) % way.long if way.closed else p - a, (q - a) % way.long if way.closed else q - a) for p, q in through]
+        dark = [(p, q) for p, q in dark if p < q < long + 100]
         read_m = [q for q in read_middle(way, name) if q.get("stretch", 1) == k + 1]
         guided = (not one_way) or (not end["one_way"]) or bool(read_m) or (not own and tight(way, a, long))
         if not guided:
-            found = follow(way, photo, begin, long + seam.HELD + (60 if own else -5))
+            found = follow(way, photo, begin, long + seam.HELD + (60 if own else -5), () if own else dark)
             if own:
                 long = arrives(found, end) or long
                 found = [f for f in found if f["s"] <= long + seam.HELD - 5]
             side, drawn = sides([(f["lines"], f["rims"]) for f in found], begin["lanes_between"], one_way), long
         else:
-            found, drawn = led.follow(way, photo, a, long, begin, end, read_m)
+            found, drawn = led.follow(way, photo, a, long, begin, end, read_m, dark=dark)
             side = np.array([[-f["half"], f["half"]] for f in found])
         # The proof: where the followed lines arrive, beside where the next cut has them.
         g, off = np.array(end["rows"]), []
@@ -375,7 +395,7 @@ def make(way, name):
             if d < 20 and 2 < i < len(g) - 3:
                 x = float((f["c"] - g[i, 1:3]) @ [g[i, 6], -g[i, 5]])
                 off += [v + x - w for v, w in zip(sd, end["lanes_between"]) if np.isfinite(v)]
-        lost = [f["s"] + a for f in found if (f["matched"] < 2 if not guided else f["seen"] < 0.9 and not f["read"])]
+        lost = [f["s"] + a for f in found if not any(p < f["s"] < q for p, q in dark) and (f["matched"] < 2 if not guided else f["seen"] < 0.9 and not f["read"])]
         print(("  beside it, " if own else "  ") + f"metres {a:.0f} to {a + long:.0f}: {len(found)} windows, {100 * np.isfinite(side).mean():.0f} % of the sides seen" + (f"; the lines arrive {100 * np.abs(off).max():.0f} cm beside the next cut's" if off else "; THE LINES DO NOT ARRIVE at the next cut")
               + (f"; hardly any paint near {', '.join(format(v % way.long, '.0f') for v in lost[:12])}" if lost else ""), flush=True)
         if not off:
@@ -393,7 +413,7 @@ def make(way, name):
         # What is painted along it, and with that the sides of the lanes and of the asphalt at every metre.
         lo = min(begin["lanes_between"][0], end["lanes_between"][0])
         hi = max(begin["lanes_between"][1], end["lanes_between"][1])
-        seen, side, rims = paint(way, photo, c, right, begin["lanes_between"], one_way and not guided, (lo - 5.5, hi + 9.0))
+        seen, side, rims = paint(way, photo, c, right, begin["lanes_between"], one_way and not guided, (lo - 5.5, hi + 9.0), [(p - 10, q + 10) for p, q in ((np.searchsorted(metre, a + p), np.searchsorted(metre, a + q)) for p, q in dark)])
         at = np.array([q[0] for q in seen])
         if guided:  # its sides were looked for together, and that says more than a window that sees one of them
             i = in_turn(np.array([f["c"] for f in found]), c[np.minimum(at.astype(int), len(c) - 1)], 0, 8)
@@ -423,11 +443,13 @@ def make(way, name):
             if e["what"] == "bridge":
                 spans |= (on > e["from"] - 4) & (on < e["to"] + 4)
         decks = laser(folder, zero, c[spans]) if spans.any() else None
+        for p, q in through:  # the ground there is the hill over it, or what the survey filled its hole with: the road goes on evenly from one mouth to the other
+            spans |= (metre > a + (p - a) % way.long - 3) & (metre < a + (q - a) % way.long + 3) if way.closed else (metre > p - 3) & (metre < q + 3)
         up, tilt, rough, by_laser = heights(way, cache, c, right, wide[:, 0], wide[:, 1], spans, decks)
         for one, m in ((begin, a), (end, a + long)):
             c, up, tilt = seam.hold(metre, c, up, tilt, dict(one, metre=m))
         print(f"    {pieces(bend)} straights and even bends, {100 * np.median(miss):.1f} cm beside the paint in the middle, 95 % within {100 * np.percentile(miss, 95):.0f}; the ground missed by {100 * rough:.1f} cm"
-              + (f"; {spans.sum()} m on bridges, {by_laser} of them by laser points on the deck, the rest carried over from both ends" if spans.any() else ""), flush=True)
+              + (f"; {spans.sum()} m on bridges and in tunnels, {by_laser} of them by laser points on the deck, the rest carried over from both ends" if spans.any() else ""), flush=True)
         rows.append(np.c_[metre % way.long, c - zero, up, tilt, wide, bend, np.full(len(c), k)])
         painted += [[metre[min(int(i), len(metre) - 1)] % way.long, k, v["at"], v["wide"], v["share"], v["bright"]] for i, lines, _ in seen for v in lines]
         picture(way, photo, folder / f"road_{k + 1}.jpg", metre, c, wide)
@@ -443,6 +465,15 @@ def make(way, name):
 def read_middle(way, name):
     """Where somebody read the road's middle off `road_N_map_*.jpg`: [[middle]] in the tile's files, best in one of its own, NAME.middle.toml."""
     return [q for f in sorted((way.file.parent / f"{way.id}.tiles").glob(f"{name}.*toml")) for q in tomllib.loads(f.read_text()).get("middle", [])]
+
+
+def read_tunnels(way, name, t, stretch):
+    """From which metre to which a stretch runs in a tunnel: as somebody wrote it down, [[tunnel]], and else as the open map has it."""
+    said = [q["along"] for f in sorted((way.file.parent / f"{way.id}.tiles").glob(f"{name}.*toml")) for q in tomllib.loads(f.read_text()).get("tunnel", []) if q.get("stretch", 1) == stretch]
+    a, b = t["road"][stretch - 1] if stretch <= len(t["road"]) else (0, -1)
+    long = (b - a) % way.long if way.closed else b - a
+    known = [(e["from"], e["to"]) for e in t["there"] if e["what"] == "tunnel" and not e["small"] and ((e["from"] - a) % way.long if way.closed else e["from"] - a) < long]
+    return [tuple(q) for q in said] + [q for q in known if not any(q[0] < d and q[1] > c for c, d in said)]
 
 
 def pieces(bend):

@@ -120,7 +120,7 @@ These come up at every track, mostly around the pits, because most things lie cl
 | Paved ground beside the road | Heights from two sources, or one of them smoothed: a lip or gutter along the edge | One surface across the edge |
 | The wedge between two roads side by side | Each road holds its own strip of land: a ridge or trench between them | The wedge carried from one edge to the other |
 | Ground at the foot of a bank | The bank's slope goes on into the tarmac | The slope ends where the paving begins |
-| A road under the lap, or a bridge over it | The source shows the deck: a wall across the road, or a trench under it | The ground as beside the bridge, with `under_bridges`. The bridge is a thing. `check` finds a wall across the lap and gives the outline to paste |
+| A road under the lap, or a bridge over it | The source shows the deck: a wall across the road, or a trench under it | The ground as beside the bridge, with `under_bridges`. The bridge itself is an entry: see [Bridges and tunnels](levels.md). `check` finds a wall across the lap and gives the outline to paste |
 
 ### Walls and terraces
 

@@ -163,7 +163,19 @@ def edges(recipe, folder, place, line=None):
     from proof import road_of
 
     way, photo = road_of(place, line), photo_of(folder)
-    bad, even = waver(way[:, :2], way[:, 3], photo, recipe.get("edges_are_right", ()), recipe.get("edge", ()))
+    import levels
+
+    # Under a deck and in a tunnel the photo shows something else, and beside those places the edge goes over from the one to the other.
+    told, n = levels.read(place), len(way)
+    hidden = levels.of_line(place, way) == levels.TUNNEL
+    if told:
+        for q in told["overs"]:
+            line = np.array(q["line"])
+            hidden |= np.hypot(*(way[:, None, :2] - line[None, :, :2]).transpose(2, 0, 1)).min(1) < q["wide"] / 2 + 3
+        mark = levels.of_line(place, way)
+        hidden |= levels.below(way[:, :2], way[:, 3], way[:, 3], levels.meetings(way[:, :2]), mark)
+    real = [*recipe.get("edges_are_right", ()), *([(a - 6) % n, (b + 6) % n, "nobody sees the road there from above"] for a, b in runs(hidden, 1))]
+    bad, even = waver(way[:, :2], way[:, 3], photo, real, recipe.get("edge", ()))
     if photo:
         unrolled(folder, way[:, :2], way[:, 3], even, photo, outlines(place), bad)
     return len(bad)

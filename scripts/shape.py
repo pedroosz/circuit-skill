@@ -34,6 +34,15 @@ def meets(c):
     return None
 
 
+def meetings(c, up=None, least=40, near=1.5):
+    """Where the lap comes to a place a second time: [(metre, metre, how much higher the second is)], each place once."""
+    n, pairs = len(c), []
+    for i, k in sorted(cKDTree(c).query_pairs(near)):
+        if min((k - i) % n, (i - k) % n) > least and not any(min((i - p) % n, (p - i) % n) < least and min((k - q) % n, (q - k) % n) < least for p, q, _ in pairs):
+            pairs.append((int(i), int(k), 0.0 if up is None else float(up[k] - up[i])))
+    return pairs
+
+
 def dense(line, step):
     """A line with a point every `step` metres or closer, its corners kept."""
     q = np.asarray(line, float)

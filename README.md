@@ -58,29 +58,36 @@ The tool finds the road and a first guess of what stands beside it. Here the wal
 5.3 [Common problems](references/ground.md#common-problems)\
 5.4 [Land colours](references/blender.md#land-colours)
 
-### 6. Blender file
+### 6. Bridges and tunnels
 
-6.1 [What is in it](references/blender.md#what-is-in-the-blender-file)\
-6.2 [Checking the result](references/blender.md#check-the-result)
+6.1 [Finding them](references/levels.md#1-find-them)\
+6.2 [Reading the pictures](references/levels.md#2-read-the-pictures)\
+6.3 [Writing them down](references/levels.md#3-write-them-down)\
+6.4 [What is guessed](references/levels.md#what-is-guessed)
 
-### 7. Long roads (experimental)
+### 7. Blender file
 
-7.1 [How it works](references/long.md#how-it-works)\
-7.2 [Order of work](references/long.md#order-of-work)\
-7.3 [Making one tile](references/long-tile.md)\
-7.4 [What to write down](references/long-entries.md)\
-7.5 [Putting it all together](references/long.md#putting-it-all-together)
+7.1 [What is in it](references/blender.md#what-is-in-the-blender-file)\
+7.2 [Checking the result](references/blender.md#check-the-result)
 
-### 8. Reference
+### 8. Long roads (experimental)
 
-8.1 [All commands](references/commands.md#all-commands)\
-8.2 [Settings for long roads](references/long-recipe.md)
+8.1 [How it works](references/long.md#how-it-works)\
+8.2 [Order of work](references/long.md#order-of-work)\
+8.3 [Making one tile](references/long-tile.md)\
+8.4 [What to write down](references/long-entries.md)\
+8.5 [Putting it all together](references/long.md#putting-it-all-together)
 
-### 9. For agents
+### 9. Reference
 
-9.1 [How to use it with agents](references/agents.md)\
-9.2 [The skill](SKILL.md)\
-9.3 [Reading task for long roads](references/reading.md)
+9.1 [All commands](references/commands.md#all-commands)\
+9.2 [Settings for long roads](references/long-recipe.md)
+
+### 10. For agents
+
+10.1 [How to use it with agents](references/agents.md)\
+10.2 [The skill](SKILL.md)\
+10.3 [Reading task for long roads](references/reading.md)
 
 ## Licence
 

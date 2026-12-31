@@ -4,6 +4,7 @@
     circuit.py new    NAME --at LATITUDE,LONGITUDE    looks what there is at a place and writes a recipe
     circuit.py fetch  RECIPE     brings laser points, pictures, heights, and asks the map where the lap is
     circuit.py trace  RECIPE     finds road, kerbs, run-off, walls, trees, buildings and says how sure it is
+    circuit.py crossings RECIPE  everything that passes over the lap and under it, its own bridges and tunnels, with a picture of each; writes down the sure ones by itself, NAME.crossings.toml
     circuit.py photos RECIPE     brings open photographs of the place from the ground, to look at; --ask "WORDS; OTHER WORDS" looks for more
     circuit.py look   RECIPE     makes one page to look at it all and to correct it by hand
     circuit.py models RECIPE     makes the models that only this place has, out of recipes/ID.models, and lays each beside its photographs
@@ -34,9 +35,9 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
 RECIPES = Path(os.environ.get("CIRCUIT_RECIPES", "recipes")).expanduser()
 
 
-KNOWN = set("""areas_m areas_to_the_road bank built cell_m close_m crown drawn earth edge edges_are_right excuse far_trees grid guesses heights hills houses_m id kart kerb_colours
-    kerb_look kerbs land_m lap laser least_tree_m line_m made_by metres name narrowest_m no_repairs node_m photo reach_m rebuilt reverse rough_line rough_pit
-    round_walls_m say sectors_m seed shrubs skyline_m smooth_height_m smooth_m sources stand_in start surface tint town_m town_not_at town_not_inside trees under_bridges
+KNOWN = set("""areas_m areas_to_the_road bank bridge built cell_m close_m crown drawn earth edge edges_are_right excuse far_trees grid guesses heights hills houses_m id kart kerb_colours
+    kerb_look kerbs land_m lap laser least_tree_m line_m made_by metres name narrowest_m no_repairs node_m nothing over photo reach_m rebuilt reverse rough_line rough_pit
+    round_walls_m say sectors_m seed shrubs skyline_m smooth_height_m smooth_m sources stand_in start surface tint town_m town_not_at town_not_inside trees tunnel under_bridges
     utc_offset wave_height_m wave_m where widest_m width_m widths""".split())
 PARTS = {"edge": {"side", "line"}, "excuse": {"what", "side", "along", "at", "why"}, "sources": {"what", "licence"}, "grid": {"slots", "first_m", "gap_m", "side_m", "pole"}}
 
@@ -69,7 +70,7 @@ def read_recipe(name):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("what", choices=["new", "fetch", "trace", "photos", "look", "models", "ready", "build", "write", "tint", "blend", "check"])
+    p.add_argument("what", choices=["new", "fetch", "trace", "crossings", "photos", "look", "models", "ready", "build", "write", "tint", "blend", "check"])
     p.add_argument("recipe")
     p.add_argument("--at", help="new: a place in the middle of the circuit, latitude,longitude (write --at=-20.5,-60.5 if the first is less than 0); check: from,to in metres of the lap")
     p.add_argument("--line", help=argparse.SUPPRESS)  # check: a line that another program made of this road
@@ -91,7 +92,7 @@ def main():
     recipe = read_recipe(a.recipe)
     folder = work / recipe["id"]
     folder.mkdir(parents=True, exist_ok=True)
-    need, before = {"trace": ("sources.json", "fetch"), "look": ("trace.json", "trace"), "write": ("trace.json", "trace"), "build": ("trace.json", "trace"), "tint": ("trace.json", "trace"), "check": ("sources.json", "fetch")}.get(a.what, ("", ""))
+    need, before = {"trace": ("sources.json", "fetch"), "look": ("trace.json", "trace"), "crossings": ("trace.json", "trace"), "write": ("trace.json", "trace"), "build": ("trace.json", "trace"), "tint": ("trace.json", "trace"), "check": ("sources.json", "fetch")}.get(a.what, ("", ""))
     if need and not (folder / need).is_file():
         raise SystemExit(f"{folder / need} is not there: run '{before}' first")
     to = Path(a.to).expanduser() if a.to else work / "for-blender"  # with a hyphen, which no id has
@@ -110,6 +111,9 @@ def main():
     elif a.what == "trace":
         from trace import trace
         trace(recipe, folder)
+    elif a.what == "crossings":
+        from levels import crossed
+        crossed(recipe, folder)
     elif a.what == "photos":
         from photos import photos
         photos(recipe, folder, a.ask)

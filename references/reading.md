@@ -27,7 +27,7 @@ A place is `[metre of the road, metres to the right of the road's line]`, as a d
 
 **The sources are not of one day.** The laser is mostly the oldest, then the photo from above, and the photographs on the road the newest; those win. A wood that the laser has and the photographs have not was felled: take it out with `[[no]]`, the whole felled strip, and spare the trees that still stand. White rings over open meadow in the drawing are the sign of it: compare every group of them with the views to the side and behind. A fence, a field of panels, a sign that only the photographs have is written down by hand.
 
-What the program does by itself, and nobody writes down: trees and bushes out of the laser, houses, crops on frames, grass at the rim and under the rails, the pieces that close a double rail's end, all painted lines.
+Bridges and tunnels, over the road and under it, are written down already for the whole tile: leave them out. What the program does by itself, and nobody writes down: trees and bushes out of the laser, houses, crops on frames, grass at the rim and under the rails, the pieces that close a double rail's end, all painted lines.
 
 ## How to go about it
 

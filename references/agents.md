@@ -40,7 +40,7 @@ A new agent knows nothing of what came before. Give it:
 
 - **The place:** coordinates, the published length, the name to use, and a short id in small letters, numbers and `_`.
 - **The folders:** the full path of this skill, and one folder for everything that is made. Nobody changes the skill's own folder.
-- **What to read:** SKILL.md, [Commands](commands.md), [The recipe](recipe.md) and [Reading and correcting](corrections.md). Add the pages for its step: [Finding data](data.md) for step 1, [Photos and models](photos.md) and [Objects seen from above](objects.md) for step 3, [The ground](ground.md) for building and checking.
+- **What to read:** SKILL.md, [Commands](commands.md), [The recipe](recipe.md), [Bridges and tunnels](levels.md) and [Reading and correcting](corrections.md). Add the pages for its step: [Finding data](data.md) for step 1, [Photos and models](photos.md) and [Objects seen from above](objects.md) for step 3, [The ground](ground.md) for building and checking.
 - **What was done before:** the report of the agent before it.
 
 And these rules:
@@ -63,6 +63,12 @@ The checker writes only into a folder of its own. For each fault it gives the pl
 - Do middle, width, height and bank match the data? Measure at many places, in a way of your own.
 - Is it even, and straight where it should be? Look at every picture in `unrolled/`.
 - Does every excuse and every `edges_are_right` hold?
+
+**Bridges and tunnels**
+
+- Does `crossings` show no line that begins with `?`, and does every `[[nothing]]` hold?
+- Do the entries that it wrote by itself (`auto`) fit their pictures?
+- Is the way free all through, and does every deck end in its bank?
 
 **The ground**
 

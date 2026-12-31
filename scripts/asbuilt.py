@@ -121,11 +121,11 @@ def hairpins(c, half, bend, left, right_, sure):
     return c, half
 
 
-def build(c, right, l, r, sure, photo, drawn, say, hidden=None, least=0.0):
+def build(c, right, l, r, sure, photo, drawn, say, hidden=None, least=0.0, dark=None):
     """`c`, `right`, `l`, `r`: the road as traced metre by metre; `sure`: how far to believe each edge; `photo`: (grid, colours) of one fine
     enough to show a white line, or None: then the traced edges themselves are what was seen. `drawn`: the edges a person drew ([[edge]] of the
     recipe), which count where no picture shows a line right beside them. `hidden`: where a
-    bridge lies over the road and nothing seen is its edge. `least`: no road is narrower. Gives the middle line, the direction to the right, half the width, the curvature, and what was seen."""
+    bridge lies over the road and nothing seen is its edge; `dark`: where it runs in a tunnel, and its edges are those it was given. `least`: no road is narrower. Gives the middle line, the direction to the right, half the width, the curvature, and what was seen."""
     ends, start, old = [c - right * l[:, None], c + right * r[:, None]], c[0], c
 
     def look(c, right, half, turn):
@@ -142,6 +142,9 @@ def build(c, right, l, r, sure, photo, drawn, say, hidden=None, least=0.0):
         l, r, sl, sr, _ = road.apart(l, r, sl, sr, least)
         if hidden is not None:
             sl, sr = (np.where(hidden[near], 0.0, s) for s in (sl, sr))
+        if dark is not None and dark.any():
+            l, r = (np.where(dark[near], v, w) for v, w in zip(at, (l, r)))
+            sl, sr = (np.where(dark[near], HAND, s) for s in (sl, sr))
         if drawn:
             # A line in the picture right beside it is nearer to the truth than the hand was.
             hl, hr, dl, dr = road.by_hand(c, right, l, r, drawn)

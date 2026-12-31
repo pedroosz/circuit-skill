@@ -14,6 +14,7 @@ LIMITS = {
     "width_m": [1, 60],
     "lap_m": [100, 25_000],  # a longer road goes in tiles, `way.py`
     "across_m": 7000,
+    "levels": True,  # the lap's own bridges and tunnels, and a lap that goes over itself; False where the land has one height at each place and the road lies on it
     # So far from the road's edge stand a plain wall and a painted one at least: a wall that a survey found half on the asphalt is beside it.
     "wall_off_m": 0.35, "painted_wall_off_m": 0.35,
     "letters": ALL,  # of one source

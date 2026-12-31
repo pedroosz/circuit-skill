@@ -43,8 +43,10 @@ import foot  # noqa: E402
 import steps  # noqa: E402
 import surfaces  # noqa: E402
 import nodes as G  # noqa: E402
+import tile_nodes as T  # noqa: E402
 from graph import set_input  # noqa: E402
 from parts import GROUND, area, blocks_of, collection, guide, material, put, shown, wall  # noqa: E402
+from raised import Raised  # noqa: E402
 from ronfile import Named, parse  # noqa: E402
 
 
@@ -60,6 +62,10 @@ def tag(v, other=None):
 scene = bpy.context.scene
 MAP, TOWN, ABOUT = read("map.map.ron"), read("town.ron"), read("circuit.ron")
 RACE = read("layouts/race.ron")
+# Bridges and tunnels, if the lap has any: levels.py told them, and cut the land open round the tunnels.
+RAISED, PATCH = (os.path.join(CIRCUIT, "levels." + k) for k in ("json", "npz"))
+RAISED = json.load(open(RAISED, encoding="utf-8")) if os.path.isfile(RAISED) else None
+PATCH = dict(np.load(PATCH)) if RAISED and os.path.isfile(PATCH) else None
 LAND, ROAD = MAP["land"], MAP["roads"][0]
 ID = os.path.basename(os.path.normpath(CIRCUIT))
 rng = np.random.default_rng(int(LAND.get("seed", 7)))
@@ -77,6 +83,11 @@ SP = cols["splines"]
 GUIDE = {n: collection("Guides: " + n, SP) for n in ("areas", "walls", "buildings", "streets and water")}
 AREAS, HELP = collection("Areas", cols["terrain"]), collection("Helpers (never drawn)", cols["terrain"])
 BUILT, HOUSES, PLANTS, STREETS = (collection(n, cols["scenery"]) for n in ("Pits, bridges, boards", "Buildings", "Trees and vines", "Streets and water"))
+FLOOR = cols["roads"]  # what of the road the land follows
+if RAISED:
+    HIGH = collection("08_Bridges_and_Tunnels")
+    UNDERS, OVERS, TUBES = (collection(n, HIGH) for n in ("The lap's own bridges", "Bridges over the lap", "Tunnels"))
+    FLOOR, INSIDE = collection("Road on the ground", HELP), collection("Road in tunnels", HELP)
 VIEW, MODELS = collection("06_Cameras_and_Sun"), collection("07_Models (hidden)")
 
 
@@ -201,11 +212,26 @@ turn_ = np.angle(np.exp(1j * np.diff(np.arctan2(RIGHT[:, 1], RIGHT[:, 0]), appen
 narrow = np.convolve(np.r_[turn_[-4:], turn_, turn_[:4]], np.ones(9) / 9, "valid")
 narrow = np.flatnonzero(np.abs(narrow) * (HW + 3) > 0.6)
 hard += narrow[narrow % 3 == 0].tolist()
+lies, bored = np.ones(n, bool), np.zeros(n, bool)  # on the ground, in a tunnel
+for what, some in (("bridges", lies), ("tunnels", bored)):
+    for q in RAISED[what] if RAISED else ():
+        k = np.arange(math.ceil(q["from"] * n / RAISED["metres"]), math.floor(q["to"] * n / RAISED["metres"]) + 1) % n
+        some[k] = what == "tunnels"
+        hard += [int(v) % n for v in (k[0] - 1, k[0], k[-1], k[-1] + 1)]
 pick = fit.choose(C, hard)
 one = np.ones(len(pick), np.float32)
 sp = guide("Road_Main_Spline", C[pick], True, SP, width_left=HW[pick], width_right=HW[pick], bank_deg=bank[pick], crown=one * crown, verge_left=one, verge_right=one,
            kerb_left=kerb["left"][pick] * one, kerb_right=kerb["right"][pick] * one, kerb_left_style=look["left"][pick], kerb_right_style=look["right"][pick])
-road = shown("Road_Main_Surface", cols["roads"], G.road(material), "Road", Spline=sp, Verge_Material=material(plain_land))
+if RAISED:
+    for name, some in (("bridge", ~lies), ("tube", bored)):
+        sp.data.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", some[pick].astype(np.float32))
+ROAD_NODES = G.road(material)
+road = shown("Road_Main_Surface", cols["roads"], ROAD_NODES, "Road", Spline=sp, Verge_Material=material(plain_land))
+low_road = road
+if RAISED:
+    low_road = shown("Road_On_The_Ground", FLOOR, T.on_the_ground(), "On the ground", Road_Surface=road)
+    if bored.any():
+        shown("Road_In_Tunnels", INSIDE, T.in_the_tunnels(), "In tunnels", Road_Surface=road)
 lap = shown("lap", cols["lap"], G.lap(), "Lap", Spline=sp)
 say(f"road: {len(pick)} control points for {n} m")
 
@@ -222,8 +248,24 @@ def host(name, coll, group, data=None, **inputs):
     return o
 
 
-pressed = host("Helper_Asphalt_Pressed_Flat", HELP, FLATTEN, Road_Surface=road)
-edges = host("Helper_Road_Edges", HELP, FLATTEN, Road_Surface=road, Only_The_Edges=True)
+round_ = np.linalg.norm(np.roll(C[pick], -1, 0) - C[pick], axis=1)
+
+
+def on_guide(_, metres):
+    """Metres of the lap as the road's guide counts them: it has fewer points than the road, and is a little shorter."""
+    s, far_ = np.asarray(metres, float) * n / RAISED["metres"], np.r_[0, np.cumsum(round_)]
+    return [float(np.interp(v % n, np.r_[pick, n], far_) + far_[-1] * (v // n)) for v in s]
+
+
+pressed = host("Helper_Asphalt_Pressed_Flat", HELP, FLATTEN, Road_Surface=low_road)
+edges = host("Helper_Road_Edges", HELP, FLATTEN, Road_Surface=low_road, Only_The_Edges=True)
+
+def close_points(p, step=2.0):
+    d = np.linalg.norm(np.diff(p, axis=0), axis=1)
+    s = np.r_[0, np.cumsum(d)]
+    t = np.arange(0, s[-1] + step, step)
+    return np.stack([np.interp(t, s, p[:, k]) for k in (0, 1)], 1)
+
 
 def within(p, q):
     """Which of the points q lie in the outline p. From south to north, some at a time and only against the edges at their height: all against all fills the memory for a large outline."""
@@ -350,14 +392,29 @@ for x, y, s in squares:
 
 points = np.concatenate([place[yy, xx], high[yy, xx][:, None]], 1)
 centres = [(x + s / 2, y + s / 2) for x, y, s in squares]
+if PATCH:
+    # Round a tunnel lies the land that was cut open there: its rim has the points of the squares round it.
+    there = np.zeros((ny, nx), bool)
+    there[PATCH["cells"][:, 0], PATCH["cells"][:, 1]] = True
+    stay = [k for k, (x, y, s) in enumerate(squares) if not there[y, x]]
+    faces, centres = [faces[k] for k in stay], [centres[k] for k in stay]
+    at = PATCH["at"]
+    own = np.where(at[:, 0] >= 0, number[np.clip(at[:, 1], 0, ny - 1), np.clip(at[:, 0], 0, nx - 1)], -1)
+    own = np.where(own < 0, len(points) + np.cumsum(own < 0) - 1, own)
+    points = np.concatenate([points, PATCH["points"][own >= len(points)]])
+    ends_ = np.cumsum(PATCH["count"])
+    for a, b in zip(ends_ - PATCH["count"], ends_):
+        f = PATCH["corners"][a:b]
+        faces.append(own[f].tolist())
+        centres.append(tuple((PATCH["points"][f, :2].mean(0) - (west, south)) / cell))
 masonry = [False] * len(faces)
 
 
 def along_the_walls():
     """A square that lies half on a wall and half on level ground is cut along the wall's edge, or neither half would have its own light; and which halves are masonry."""
-    to = moved[yy, xx]
+    to = np.r_[moved[yy, xx], np.zeros(len(points) - len(yy), bool)]
     # On an edge is what went there. A square with two of those across from each other is folded between them, for there the edge goes through it.
-    edge = np.hypot(points[:, 0] - west - xx * cell, points[:, 1] - south - yy * cell) > 0.01
+    edge = np.r_[np.hypot(points[: len(yy), 0] - west - xx * cell, points[: len(yy), 1] - south - yy * cell) > 0.01, np.zeros(len(points) - len(yy), bool)]
     cuts = []
     for k in [k for k, f in enumerate(faces) if len(f) == 4 and to[f].any()]:
         f = faces[k]
@@ -413,9 +470,35 @@ def ground_mesh(name, v, f, middles, masonry=None):
 
 land = ground_mesh("Terrain_Base", points, faces, np.array(centres) * cell + (west, south), np.array(masonry, bool))
 land.modifiers.new("Land_To_The_Road", "NODES").node_group = LAND_NODES
-put(land, Road_Surfaces=cols["roads"])
+put(land, Road_Surfaces=FLOOR)
+if RAISED:
+    # Under a bridge and round a tunnel the land keeps its own height: it belongs to what goes below, or above.
+    some = lambda outlines: np.any([np.zeros(len(points), bool)] + [within(np.array(q, float), points[:, :2]) for q in outlines], axis=0)
+    free = some(RAISED["free"]).astype(np.float32)
+    if PATCH:
+        free[own] = np.maximum(free[own], PATCH["free"])
+    for name, v in (("own_z", points[:, 2]), ("free", free), ("under", some(RAISED["ends"]))):
+        land.data.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", np.asarray(v, np.float32))
+    m = land.modifiers.new("Free_Under_Bridges", "NODES")
+    m.node_group = T.free_ground()
+    set_input(m, "Roads", FLOOR)
 land.hide_select = True
-ground = host("Helper_Ground_Together", HELP, TOGETHER, Terrain=land, Road_Surfaces=cols["roads"])
+whole_land = land
+if RAISED:
+    raised = Raised(RAISED, host, lambda k: sp, on_guide, ROAD_NODES, SP)
+    raised.bridges(UNDERS)
+    raised.tunnels(TUBES)
+    if RAISED["tunnels"]:  # a lid that comes out of the ground is ground for what stands on it
+        whole_land = host("Helper_Ground_And_Lids", HELP, TOGETHER, Terrain=land, Road_Surfaces=TUBES)
+ground = host("Helper_Ground_Together", HELP, TOGETHER, Terrain=whole_land, Road_Surfaces=FLOOR)
+on_top = ground
+if RAISED:
+    if RAISED["pillars"]:
+        raised.pillars("Bridge_Pillars", UNDERS, RAISED["pillars"], ground)
+    RAILS = raised.overs(OVERS, ground)
+    upper = host("Helper_Ground_And_Road", HELP, TOGETHER, Terrain=whole_land, Road_Surfaces=cols["roads"])
+    on_top = host("Helper_Ground_Road_Bridges", HELP, TOGETHER, Terrain=upper, Road_Surfaces=UNDERS)
+    say(f"on more than one level: {len(RAISED['bridges'])} bridges of the lap, {len(RAISED['overs'])} over it, {len(RAISED['tunnels'])} tunnels")
 say(f"land: {len(faces)} faces, {sum(len(f) == 4 for f in faces)} of them quads")
 
 
@@ -547,7 +630,6 @@ if VERGE:
                 k = within(p, C[:, :2] + side * RIGHT * (HW + VERGE)[:, None])
                 DOTS[i] = np.vstack([DOTS[i], *[C[k, :2] + side * RIGHT[k] * (HW[k] + off)[:, None] for off in (0.3, 1.0, 1.7)]])
 under = [[j for j in range(i + 1, len(areas)) if (SHAPES[j].min(0) - VERGE < SHAPES[i].max(0)).all() and (SHAPES[j].max(0) + VERGE > SHAPES[i].min(0)).all() and (within(SHAPES[j], DOTS[i]).any() or within(SHAPES[i], DOTS[j]).any())] for i in range(len(areas))]
-round_ = np.linalg.norm(np.roll(C[pick], -1, 0) - C[pick], axis=1)
 
 
 def along(node):
@@ -811,6 +893,21 @@ def cables():
     return o, o
 
 
+def railing():
+    """Two metres of a bridge's railing: a post, a hand rail and upright bars."""
+    v, f = [], []
+    for x0, x1, y, z0, z1 in [(-1.0, -0.94, 0.03, 0.0, 1.1), (-1.0, 1.0, 0.03, 1.04, 1.1), (-1.0, 1.0, 0.02, 0.12, 0.16), *((x - 0.01, x + 0.01, 0.01, 0.16, 1.04) for x in np.arange(-0.8, 1.0, 0.2))]:
+        b = len(v)
+        v.extend([(x, s, z) for z in (z0, z1) for x, s in ((x0, -y), (x1, -y), (x1, y), (x0, y))])
+        f.extend([tuple(b + k for k in q) for q in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))])
+    m = bpy.data.meshes.new("bridge railing")
+    m.from_pydata(v, [], f)
+    m.materials.append(material("barrier_fence"))
+    o = bpy.data.objects.new("bridge railing", m)
+    MODELS.objects.link(o)
+    return o
+
+
 # ---------- walls: kind of the map -> its sizes, the piece, how long it is, height and thickness of a plain box within it
 WALLS = {
     "smooth": ("Concrete", "wall_smooth", 4.0, (0.9, 0.15)), "Concrete": ("Concrete", "pit_wall", 4.0, (0.9, 0.2)), "TyreWall": ("TyreWall", "tyre_stack", 0.6, (0.85, 0.3)),
@@ -818,6 +915,19 @@ WALLS = {
 }
 LABEL = {"smooth": "Wall", "Concrete": "Plain_Wall", "TyreWall": "Tyres", "Steel": "Rail", "PostRail": "Wooden_Rail", "Fence": "Wire"}
 count, wire, FENCED = collections.Counter(), None, []
+
+
+def on_a_deck(p):
+    """Does a wall run along the lap over one of its own bridges? One that goes through below stands on the ground."""
+    q = close_points(np.asarray(p, float), 1.0) if RAISED and not lies.all() else np.zeros((0, 2))
+    for a, b in zip(q[:-1], q[1:]):
+        d = np.hypot(*(C[~lies, :2] - a).T)
+        k = np.flatnonzero(~lies)[d.argmin()]
+        if d.min() < HW[k] + 3 and abs((b - a) @ ahead[k]) > 0.7 * np.hypot(*(b - a)):
+            return True
+    return False
+
+
 for i, w in enumerate(LAND.get("barriers") or []):
     colour, fenced = w.get("colour"), bool(w.get("fenced"))
     kind = "smooth" if tag(w["kind"]) == "Concrete" and (colour or fenced) else tag(w["kind"])
@@ -831,7 +941,7 @@ for i, w in enumerate(LAND.get("barriers") or []):
     v = w["line"].value
     p = np.array(v["points"], float) if w["line"].tag == "Through" else beside(tag(v["side"]), v["from"], v["to"], v["offset"])
     name = f"{i:03d}_{LABEL[kind]}" + (f"_{colour}" if colour and colour != "grey" else "") + ("_fenced" if fenced else "")
-    o = wall(name, p, bool(v.get("closed")), sizes, ground, BED, WALL_NODES, GUIDE["walls"], cols["walls"])
+    o = wall(name, p, bool(v.get("closed")), sizes, on_top if on_a_deck(p) else ground, BED, WALL_NODES, GUIDE["walls"], cols["walls"])
     if piece is None:
         wire = wire or cables()
     best, middle = keepsake(piece) if piece else wire
@@ -855,6 +965,12 @@ for i, w in enumerate(LAND.get("barriers") or []):
         put(o, Other_Piece=other[0], Other_Piece_In_The_Viewport=other[1], Pattern=6, Others_In_The_Pattern=2)
     count[LABEL[kind]] += 1
     FENCED.append(p)
+if RAISED and (RAILS or RAISED["rails"]):
+    on_overs, rail_piece = host("Helper_On_Bridges_Over_The_Lap", HELP, TOGETHER, Terrain=ground, Road_Surfaces=OVERS), railing()
+    for (name, line, side), below in [(r, on_overs) for r in RAILS] + [(r, on_top) for r in RAISED["rails"]]:
+        s = guide(f"{name}_{side}_Railing_Line", np.array(line), False, GUIDE["walls"])
+        o = shown(f"{name}_{side}_Railing", cols["walls"], WALL_NODES, "Wall", Barrier_Spline=s, Ground_Target=below, Show_Box=False, Piece=rail_piece, Piece_In_The_Viewport=rail_piece, Piece_Length=2.0, Even_Height=2)
+        o["tint"] = [1.0, 1.0, 1.0]
 say("walls:", ", ".join(f"{v} {k}" for k, v in count.items()) or "none")
 
 
@@ -887,13 +1003,6 @@ class Taken:
         return self.on[i[:, 1], i[:, 0]]
 
 
-def close_points(p, step=2.0):
-    d = np.linalg.norm(np.diff(p, axis=0), axis=1)
-    s = np.r_[0, np.cumsum(d)]
-    t = np.arange(0, s[-1] + step, step)
-    return np.stack([np.interp(t, s, p[:, k]) for k in (0, 1)], 1)
-
-
 # ---------- is this the ground that was written? Nothing that is done to it here may move a yard
 yards = [d for d, a in zip(DOTS, areas) if of_ground(a).startswith(("pit", "run_off", "patch", "concrete")) and len(d)]
 if yards:
@@ -911,7 +1020,9 @@ if len(yards) and LAND.get("heights"):
     say(f"paved ground: here it lies {100 * np.median(off):.0f} cm beside the written one at half the places, {100 * np.percentile(off, 95):.0f} cm at 95 %; most, {off.max():.1f} m, at ({yards[off.argmax()][0]:.0f}, {yards[off.argmax()][1]:.0f})")
 
 taken = Taken()
-taken.put(C[:, :2], int(HW.max() / 2) + 1)
+taken.put(C[:, :2] if not RAISED else C[~bored, :2], int(HW.max() / 2) + 1)
+for p in RAISED["decks"] if RAISED else ():
+    taken.outline(np.array(p, float))
 for p in [*(b["outline"] for b in LAND.get("buildings") or []), *waters]:
     taken.outline(p)
 # A house of the map may stand on a yard, garages do, but not on gravel or paint.
@@ -1475,6 +1586,7 @@ Nothing here is baked. Geometry Nodes make everything out of the guides in the c
   under "Sheets Below" in its modifier. If it is to lie on several, and is in a higher layer than all of them, link them into the collection "Under Layer ..." of its layer
   instead (drag them there with Ctrl). What it lies on must not lie on it in turn.
 - Sizes and materials: select the object in the outliner, its modifier has them. Walls take another model under "Piece".
+- Bridges and tunnels lie in "08_Bridges_and_Tunnels", if there are any: deck, pillars, walls and lamps are made by nodes from the lines in there. The land is cut open where a tunnel lies: move its mouths in the recipe, not here.
 - Trees: one point is one tree. Points added in Edit Mode become trees too.
 - The models lie in the collection "07_Models (hidden)": change one there, and it changes everywhere.
 - Cameras: 01 the whole, the others go round the lap, even numbers at the height of a driver's eyes, odd ones from the air.

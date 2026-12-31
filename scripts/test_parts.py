@@ -28,6 +28,7 @@ import asbuilt  # noqa: E402
 import asked  # noqa: E402
 import beside  # noqa: E402
 import built  # noqa: E402
+import crossings  # noqa: E402
 import desk  # noqa: E402
 import far  # noqa: E402
 import fixes  # noqa: E402
@@ -36,6 +37,7 @@ import fronts  # noqa: E402
 import lay  # noqa: E402
 import led  # noqa: E402
 import limits  # noqa: E402
+import measured  # noqa: E402
 import level as level_  # noqa: E402
 import over  # noqa: E402
 import pieces  # noqa: E402
@@ -43,6 +45,7 @@ import raster  # noqa: E402
 import ready  # noqa: E402
 import road as road_  # noqa: E402
 import seam  # noqa: E402
+import spans  # noqa: E402
 import squares  # noqa: E402
 import stock  # noqa: E402
 import strokes  # noqa: E402
@@ -50,6 +53,7 @@ import strips  # noqa: E402
 import things  # noqa: E402
 import tile  # noqa: E402
 import tint  # noqa: E402
+import tunnel  # noqa: E402
 import verge  # noqa: E402
 import waver  # noqa: E402
 import way as way_  # noqa: E402
@@ -865,6 +869,24 @@ def followed():
         z = 50 + 0.01 * fine[i] - 0.025 * ((p - c[i]) * r[i]).sum(1) + rng.normal(0, 0.02, len(p))
         return np.where(np.abs(fine[i] - 1100) < 15, 40.0, z)  # a valley under a bridge
 
+    # A tunnel in the first bend: the photo shows a wood there with a pale lane across, the open map's line runs a metre beside the road's.
+    class Hill(Photo):
+        def at(self, p):
+            q = np.asarray(p, float).reshape(-1, 2)
+            i = tree.query(q)[1]
+            v = super().at(q)
+            v[(fine[i] > 380) & (fine[i] < 560)] = [70, 95, 60]
+            v[(np.abs(q[:, 0] - c[int(np.abs(fine - 470).argmin()), 0] - 6) < 0.3) & (fine[i] > 380) & (fine[i] < 560)] = 225
+            return v.reshape(*np.shape(p)[:-1], 3)
+
+    class Mapped(Road):
+        at = staticmethod(lambda m: np.stack([np.interp(m, fine, (c + r)[:, k]) for k in (0, 1)], -1))
+        heading = staticmethod(lambda m: np.array([np.cos(np.interp(m, fine, way)), np.sin(np.interp(m, fine, way))]))
+
+    through = follow.follow(Mapped, Hill(), piece(0, 5.5), 1000, [(380, 560)])
+    away = {f["s"]: abs(float(((f["c"] - c[(k := tree.query(f["c"])[1])]) @ r[k]))) for f in through}
+    assert max(v for s, v in away.items() if s < 1000) < 0.25 and sum(f.get("dark", False) for f in through) == 8, away
+
     line = lambda at, share: {"at": at, "share": share, "wide": 0.2, "bright": 100}
     worn = [([line(-10.8, 0.95), line(-5.5, v), line(-1.8, 0.33), line(1.8, 0.33), line(3.3, w), line(5.5, 1.0)], [None, None]) for v, w in ((0.9, 0.9), (0.7, 1.0), (0.5, 0.5), (0.6, 0.9), (0.9, 1.0))]
     assert (follow.sides(worn, (-5.5, 5.5), True) == [-5.5, 5.5]).all(), "a worn edge line is still the edge, not the whole one of the road beside it and not a joint in the concrete"
@@ -1093,9 +1115,9 @@ def stood():
     (x, y, z, turn, wide), = over.stands(road, bridge, {"stretch": 1, "at": [402, 0], "piers": [-9.0]})
     assert np.hypot(*(road.at(0, 402, -9)[:2] - (x, y))) < 0.01 and abs(z - 114) < 0.2 and wide == bridge["wide"], "a pillar where somebody saw it"
     st = {"stretches": [{"left": [[-40, -6.2], [1340, -6.2]], "right": [[-40, 8.0], [1340, 8.0]]}]}
-    legs = [road.of(0, np.array([q[:2]]))[0][0] for q in lay.under(road, st, {"stretch": 1, "along": [200, 328]})]
+    legs = [q[0] for q in lay.under(road, st, {"stretch": 1, "along": [200, 328]})]
     assert np.abs(np.array(legs) - [232, 264, 296]).max() < 0.5 and not lay.under(road, st, {"stretch": 1, "along": [200, 240]}), "a long bridge stands on pillars, a short one on its ends"
-    legs = [road.of(0, np.array([q[:2]]))[0][0] for q in lay.under(road, st, {"stretch": 1, "along": [200, 328], "piers": [210, 300]})]
+    legs = [q[0] for q in lay.under(road, st, {"stretch": 1, "along": [200, 328], "piers": [210, 300]})]
     assert np.abs(np.array(legs) - [210, 300]).max() < 0.5 and not lay.under(road, st, {"stretch": 1, "along": [200, 328], "piers": []}), "or on those that its entry names"
     stands = over.piers(road, bridge, lambda k, m: (np.full(len(m), -6.2), np.full(len(m), 8.0)))
     assert len(stands) == 2 and over.near_deck([bridge], np.array([road.at(0, 400, 0)[:2], road.at(0, 420, 0)[:2]])).tolist() == [True, False]
@@ -1478,6 +1500,234 @@ def crossed():
 
 
 
+def passed_over():
+    """Every crossing is found by the map or by the laser, told once, and open until somebody has written it down."""
+    road = made_road()
+    across = lambda m, long=60: road.at(0, np.full(2, float(m)), np.array([-long, long], float))[:, :2]
+    rim = lambda m: road.at(0, m, 0 * m)[:, :2]
+    own = lambda a, b, **tags: ({"highway": "motorway"} | tags, rim(np.arange(a, b + 1.0, 5)))
+    ways = [own(-40, 300), own(300, 340, bridge="yes", layer="1"), own(340, 800), own(800, 900, tunnel="yes"), own(900, 1340), ({"waterway": "stream"}, across(320)), ({"highway": "track", "tunnel": "yes"}, across(500)),
+            ({"waterway": "ditch", "tunnel": "culvert"}, across(600)), ({"highway": "residential", "bridge": "yes", "layer": "1"}, across(700)), ({"highway": "service"}, road.at(0, np.array([1000.0, 1000]), np.array([0.0, 40]))[:, :2])]
+
+    def here(q):
+        m, off = road.of(0, np.asarray(q, float))
+        z = 100 + 0.02 * m - 0.025 * off
+        z = np.where((m > 305) & (m < 335), z - 6, z)  # the valley under its bridge
+        z = np.where((m > 800) & (m < 900), z + 9, z)  # the hill over its tunnel
+        return np.where((np.abs(m - 1100) < 4) & (np.abs(off) > 9), z - 3, z)  # a way below that no map knows
+
+    deck = road.at(0, np.full(20, 702.0), np.linspace(-40, 40, 20))
+    deck[:, 2] = 100 + 0.02 * 702 + 6.5
+    rows = crossings.find(road, ways, here, [{"line": deck.tolist(), "wide": 8.0}])
+    kinds = [(r["is"], r["small"]) for r in rows]
+    assert kinds == [("bridge", False), ("below", False), ("below", True), ("over", False), ("tunnel", False), ("below", False)], rows
+    bridge, track, _, over_, tunnel, hidden = rows
+    assert abs(bridge["from"] - 306) < 2 and abs(bridge["to"] - 334) < 2 and "stream" in bridge["below"][0], "its ends are the laser's, not the map's"
+    assert abs(over_["from"] - 698) < 1.5 and "6.5" in over_["laser"][0] and over_["map"] and abs(track["from"] - 500) < 2
+    assert abs(tunnel["from"] - 801) < 3 and not hidden["map"] and abs(hidden["from"] - 1097) < 5
+    text = crossings.told(rows, [("bridge", 1, 305.0, 335.0), ("nothing", 1, 495.0, 505.0), ("over", 1, 702.0, 702.0)])
+    assert [t.split()[0] for t in text] == ["ok", "ok", "small", "ok", "?", "?"]
+    # A lap in the shape of an eight goes over itself once, and is told at both metres.
+    t = np.linspace(0, 2 * np.pi, 4001)[:-1]
+    c = built_even(np.stack([500 * np.sin(t), 260 * np.sin(2 * t)], 1))
+    n = len(c)
+    ahead = np.gradient(c, axis=0)
+    ahead /= np.linalg.norm(ahead, axis=1)[:, None]
+    up = 50 + 7 * np.exp(-(((np.arange(n) - n / 2) / 120) ** 2))
+    lap = crossings.Lap(c, np.stack([ahead[:, 1], -ahead[:, 0]], 1), np.full(n, 6.0), np.full(n, 6.0), up, np.zeros(n))
+    rows = crossings.find(lap, [], lambda q: np.full(np.shape(q)[:-1], 50.0))
+    itself = [r for r in rows if r["itself"]]
+    assert sorted(r["is"] for r in itself) == ["bridge", "over"] and abs(next((r["from"] + r["to"]) / 2 for r in itself if r["is"] == "bridge") - n / 2) < 25, rows
+
+
+def by_itself():
+    """What map and laser both say is written down without anybody, the same each time; what only one of them says is only proposed, and what somebody wrote counts more."""
+    road = made_road()
+    m, off = (q.ravel() for q in np.meshgrid(np.arange(0, 1300, 0.5), np.arange(-30, 30.5, 0.5)))
+    valley = lambda m: ((m > 300) & (m < 330)) | ((m > 1000) & (m < 1020))  # two bridges, of which the map knows the first
+    level = lambda m, off: 100 + 0.02 * m - 0.025 * off
+
+    def here(q):
+        m, off = road.of(0, np.asarray(q, float))
+        return level(m, off) + np.where(np.abs(m - 700) < 12, np.clip(np.abs(off) - 15, 0, 6), 0)  # banks to both sides below the street
+
+    left, right = (float(road.parts[0][n][0]) for n in ("paved_left", "paved_right"))
+    deck = (off > left - 1.6) & (off < right + 1.6)
+    q = road.at(0, m, off)[:, :2]
+    points = {"x": q[:, 0], "y": q[:, 1], "z": level(m, off) - np.where(valley(m) & ~deck, 5, 0), "kind": np.where(valley(m) & deck, 1, 2)}
+    post = road.at(0, np.full(12, 700.0), np.full(12, right + 2))
+    points = {k: np.r_[v, w] for (k, v), w in zip(points.items(), (post[:, 0], post[:, 1], level(700, 9) + np.linspace(1.2, 3.8, 12), np.full(12, 1)))}
+    over_ = road.at(0, np.full(20, 700.0), np.linspace(-40, 40, 20))
+    over_[:, 2] = level(700, 0) + 6.5
+    decks = [{"line": over_.tolist(), "wide": 8.0}]
+    line = lambda a, b, **tags: ({"highway": "motorway"} | tags, road.at(0, np.arange(a, b + 1.0, 5), 0)[:, :2])
+    ways = [line(-40, 295), line(295, 340, bridge="yes"), line(340, 1340), ({"highway": "residential", "bridge": "yes"}, over_[:, :2])]
+    rows = crossings.find(road, ways, here, decks, points)
+    with tempfile.TemporaryDirectory(prefix="circuit-itself.") as t:
+        way = types.SimpleNamespace(file=Path(t) / "road.way.toml", id="road", closed=False)
+        file = stock.itself_file(way, "t01")
+        assert file.name == "t01.crossings.toml"
+        crossings.told(rows, [])
+        made = measured.written(file, rows, road, decks, points, here)
+        first = file.read_text()
+        assert [(r["is"], sure) for r, _, sure in made] == [("bridge", True), ("over", True), ("bridge", False)], made
+        measured.written(file, rows, road, decks, points, here)
+        assert file.read_text() == first
+        stock.hand_file(way, "t01").write_text("# nothing yet")
+        got = stock.read(way, road, "t01")
+        (own,), (street,) = got["bridge"], got["over"]
+        assert abs(own["along"][0] - 300) < 1.5 and abs(own["along"][1] - 330) < 1.5 and np.abs(np.array(own["caps"]) - 1.5).max() < 0.6, own
+        assert abs(street["at"][0] - 700) < 0.3 and np.abs(np.abs(street["opening"]) - 15.7).max() < 0.8 and len(street["piers"]) == 1 and abs(street["piers"][0] - right - 2) < 0.2, street
+        # An entry of one's own for the same place counts instead, and so does the word that there is nothing.
+        stock.hand_file(way, "t01").write_text('[[bridge]]\nalong = [305, 326]\n[[nothing]]\nalong = [695, 705]\nwhy = "a gantry"\n')
+        got = stock.read(way, road, "t01")
+        assert [q["along"] for q in got["bridge"]] == [[305, 326]] and not got["over"], got
+        assert file.read_text() == first and "over" not in stock.read(way, road, "t01", itself=False)
+        # Once all is written down by hand, or gone, there is no such file any more.
+        measured.written(file, [r for r in rows if r["from"] > 900], road, decks, points, here)
+        assert not file.exists()
+    assert "along = [9.0, 3.0]" in measured.text("bridge", {"along": [1009.0, 1003.0]}, 1, 1000) and "at = [5.0, 0.0]" in measured.text("over", {"at": [1005.0, 0.0]}, 1, 1000), "a closed way's metres begin anew"
+
+
+def carried_():
+    """How a bridge is made follows from what is known of it: its open stretches, its height, what goes through below, how the bank lies behind its ends."""
+    small, wide_, far = spans.made({}, 12.0, 14.0, []), spans.made({}, 12.0, 60.0, [30.0]), spans.made({}, 12.0, 300.0, list(range(45, 300, 45)))
+    assert [q["deck"] for q in (small, wide_, far)] == ["slab", "beams", "box"] and small["deep"] < wide_["deep"] < far["deep"] and wide_["beams"] > 3 and far["reach"] > small["reach"]
+    assert spans.made({}, 12.0, 60.0, [30.0], 5.9)["deep"] <= 1.2 + 1e-6, "a road below keeps its room"
+    assert spans.made({"deck": "slab", "deep_m": 0.9}, 12.0, 60.0, [], 5.9)["deep"] == 0.9, "who saw it is right"
+    assert "deck" in refused(spans.made, {"deck": "wood"}, 12.0, 60.0, [])
+    assert abs(spans.skewed(0.0, 90.0)) < 1e-9 and abs(spans.skewed(0.0, 45.0) - 1) < 1e-6 and spans.skewed(0.0, 5.0) == 0
+    rows = spans.posts([0.0, 0.0, 10.0], 0.0, 12.0, wide_, {}, 6.5)
+    beam, columns = rows[0], rows[1:]
+    assert beam[7] is not None and len(columns) >= 2 and all(q[6] == 1 and q[7] is None and abs(q[1]) < 1e-6 for q in columns) and abs(sum(q[0] for q in columns)) < 1e-6, "a row of columns square to the deck, a beam on them"
+    assert all(q[2] <= 10 - wide_["deep"] for q in rows)
+    turned = spans.posts([0.0, 0.0, 10.0], 0.0, 12.0, small, {"stands_on": "columns", "columns": 3}, 6.5, across=45.0)
+    assert len(turned) == 3 and all(abs(q[0] - q[1]) < 1e-6 for q in turned), "in line with the road below"
+    assert len(spans.posts([0, 0, 40.0], 0.0, 12.0, far, {}, 30.0)) == 1 and spans.posts([0, 0, 40.0], 0.0, 12.0, far, {}, 30.0)[0][6] == 0, "a high one stands on piers"
+    # The deck ends at a wall, the bank comes up to it nine metres behind; or a valley goes on.
+    line = np.array([[0.0, y, 7.0] for y in np.arange(0, 21.0, 2)])
+    ramp = lambda q: np.clip((np.asarray(q)[:, 1] - 22) * 1.0, 0, 7.0)
+    got = spans.bank(line, 8.0, ramp, -1)
+    assert 8 < got[-1][1] - 20 < 11 and abs(got[-1][2] - 7) < 0.1
+    assert spans.bank(line, 8.0, lambda q: np.zeros(len(q)), -1) is False and spans.bank(line, 8.0, lambda q: np.full(len(q), 6.9), -1) is None
+    street = spans.goes_on(got, ramp)
+    assert abs(street[-1][2] - 7.0) < 0.05 and np.abs(np.diff(street[:, 2])).max() < 0.6
+    # A river goes through below it, askew, and the survey has filled the hole up to the road.
+    road = made_road()
+    paved = road.at(0, np.arange(300, 501.0)[:, None], np.array([[-6.2, 8.0]])).reshape(-1, 3)
+    corner = np.floor(paved[:, :2].min(0)) - 70
+    far = np.ceil(paved[:, :2].max(0) - corner).astype(int) + 70
+    g = np.stack(np.meshgrid(np.arange(far[0]), np.arange(far[1])), -1).reshape(-1, 2) + corner
+    m, off = road.of(0, g)
+    up = road.at(0, m, 0.0)[:, 2]
+    river = np.abs(m - 400 - 0.6 * off) < 10
+    true = up - np.where(river, 6.0, np.clip((np.abs(off) - 9) / 2, 0, 3))
+    deck = (np.abs(m - 400) < 16) & (off > -7.5) & (off < 9.5)
+    filled = np.where(deck, up, true).reshape(far[::-1])
+    st = {"stretches": [{"left": [[-40, -6.2], [1341, -6.2]], "right": [[-40, 8.0], [1341, 8.0]]}], "bridges": [{"stretch": 1, "along": [384, 416]}]}
+    low, hole = lay.below_decks(road, st, filled, corner, np.c_[g, np.where(deck, up, 1e3)][deck])
+    middle = river & deck & (np.abs(m - 400 - 0.6 * off) < 7) & (np.abs(m - 400) < 10)
+    assert np.abs(low.ravel() - true)[middle].max() < 0.7 and (low <= filled).all() and (low == filled).ravel()[~deck & (shapely.distance(hole, shapely.points(g)) > 3)].all(), "it goes on below as it is on both sides"
+    # Water lies level, below a bridge too; through a bank that nothing bridges it goes in a pipe.
+    path = lambda a: road.at(0, 400 + a + 0.6 * np.arange(-40, 41.0), np.arange(-40, 41.0))[:, :2]
+    water = shapely.buffer(shapely.LineString(path(0.0)), 6.0)
+    flat, there = lay.level_water(low, corner, water, hole)
+    v = flat.ravel()[shapely.contains_xy(shapely.buffer(shapely.LineString(path(0.0)), 4.0), g) & (np.abs(off) < 30)]
+    assert np.ptp(v) < 2.0 and there.area > 0.99 * water.area
+    dam = np.where(river & (np.abs(off) < 5), up, true).reshape(far[::-1])
+    _, there = lay.level_water(dam, corner, water, shapely.Polygon())
+    assert not there.contains(shapely.Point(road.at(0, 400.0, 0.0)[:2])) and 0.6 * water.area < there.area < 0.95 * water.area
+    trees = np.array([[0.0, 10, 15, 3], [0.0, 10, 3, 1], [30.0, 10, 15, 3]])
+    deck = [(shapely.box(-4, 0, 4, 20), line - [0, 0, 1.0])]
+    assert lay.under_decks(trees, deck, lambda q: np.zeros(len(q))).tolist() == [True, False, False], "nothing grows through a deck, but a bush may stand below it"
+
+
+def bored():
+    """A tunnel: what it is made of, where the laser shows its mouths, how the ground is cut open, and what goes through it and what goes over it."""
+    box_, vault = tunnel.made({}, 8.0, 40.0, 6.2), tunnel.made({}, 8.0, 900.0, 60.0)
+    assert box_["shape"] == "box" and box_["high"] + box_["thick"] < 6.2 and box_["rise"] == 0 and vault["shape"] == "vault" and vault["rise"] + vault["wall"] == vault["high"] and vault["lights"] > 0 == box_["lights"]
+    assert tunnel.made({"high_m": 4.4, "open": "left"}, 8.0, 40.0)["high"] == 4.4 and "round" in refused(tunnel.made, {"shape": "round"}, 8.0, 40.0) and "askew" in refused(tunnel.made, {"turn": 80}, 8.0, 40.0)
+    road = made_road()
+    rims = lambda m: (np.full(np.shape(m), -4.0), np.full(np.shape(m), 4.0))
+    slant = 1.0  # its mouths lie a metre further on for each metre to the right
+    rng = np.random.default_rng(3)
+    m, off = rng.uniform(530, 680, 90000), rng.uniform(-20, 20, 90000)
+    lid = (m - slant * off > 590) & (m - slant * off < 620)
+    q = road.at(0, m, off)
+    hill = np.abs(off) > 5
+    points = {"x": q[:, 0], "y": q[:, 1], "z": q[:, 2] + np.where(lid | hill, 6.2, 0.0) + rng.normal(0, 0.02, len(m)), "kind": np.where(lid, 255, 2).astype("u1")}
+    got = tunnel.seen(road, 0, 585.0, 630.0, points, (-3.0, 3.0))
+    assert np.abs(np.subtract(got["along"], [590, 620])).max() < 1.5 and np.abs(np.add(got["turn"], 45)).max() < 8 and abs(got["lid"] - 6.2) < 0.1, got
+    assert tunnel.seen(road, 0, 640.0, 660.0, points, (-3.0, 3.0)) is None, "there one sees the road"
+    # Its place on the ground; what the survey took for a bridge is ground over it.
+    how = tunnel.made({"turn": -45}, 8.0, 30.0, 6.2)
+    tube = tunnel.Tube(road, 0, 590.0, 620.0, rims, how)
+    a, b, c, d = tube.outline().bounds
+    corner = np.floor([a - 40, b - 40])
+    x, y = np.arange(corner[0], c + 40), np.arange(corner[1], d + 40)
+    grid = np.stack(np.meshgrid(x, y), -1)
+    metre, side = (v.reshape(grid.shape[:2]) for v in road.of(0, grid.reshape(-1, 2)))
+    surface = road.at(0, metre, np.clip(side, -4, 4))[..., 2]
+    z = surface + np.where(np.abs(side) > 6, 6.2, 0.0)  # beside the road the hill, on it nothing: the survey has a hole under the lid
+    over_it = tunnel.built_over(points, tube)
+    up = over_it(grid[lay.raster_near(tube.outline(0.0), z, corner)])
+    assert np.isfinite(up).all()
+    z[lay.raster_near(tube.outline(tunnel.BESIDE), z, corner)] = np.fmax(z, over_it(grid.reshape(-1, 2)).reshape(z.shape))[lay.raster_near(tube.outline(tunnel.BESIDE), z, corner)]
+    level = lambda p: lay.between(z, corner, p)
+    # Squares of two metres.
+    ny, nx = (np.array(z.shape) - 1) // 2
+    j, i = (v.ravel() for v in np.mgrid[:ny, :nx])
+    at = lambda j, i: j * (nx + 1) + i
+    spots = np.stack(np.meshgrid(corner[0] + 2.0 * np.arange(nx + 1), corner[1] + 2.0 * np.arange(ny + 1)), -1).reshape(-1, 2)
+    land = {"points": np.c_[spots, level(spots)], "corners": np.stack([at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j + 1, i)], 1).ravel(), "count": np.full(len(j), 4), "mine": np.ones(len(j), bool), "middle": spots[at(j, i)] + 1}
+    cut, of = tunnel.cut(land, [(tube.outline(), tunnel.laid(tube, level))], level)
+    first = np.r_[0, np.cumsum(cut["count"])[:-1]]
+    faces = [cut["points"][cut["corners"][s : s + n]] for s, n in zip(first, cut["count"])]
+    flat = [shapely.Polygon(f[:, :2]) for f in faces]
+    assert abs(sum(f.area for f in flat) - 4 * len(j)) < 0.5 and all(f.exterior.is_ccw for f in flat), "nothing is lost and nothing lies twice"
+    shape = tube.outline()
+    for f, p in zip(faces, flat):
+        if shape.contains(p.centroid):
+            assert (f[:, 2] > tube.lid(f[:, :2])[1] - 0.01).all(), "over the lid"
+        elif abs(road.of(0, np.array([[p.centroid.x, p.centroid.y]]))[1][0]) < 3:
+            assert np.ptp(f[:, 2]) < 4.5 or p.distance(shape) < 0.01
+    # Between the walls the way to the mouth is free, whatever the survey made up there.
+    heap = z + 5.0 * (np.abs(side) < 5)
+    clear, before = tunnel.before(tube, heap, corner)
+    p = tube.place(1.0, np.array([-3.0, 0, 3]), 2.0)
+    assert (lay.nearest(clear, corner, p[:, :2]) - p[:, 2] < 0.3).all() and len(before) == 2 and (tube.inside(np.array([605.0, 605, 580, 612]), np.array([0.0, 12, 0, 5 - 0.2]))).tolist() == [True, False, False, True]
+    ends = tunnel.mouths(tube, level, (True, False))
+    assert ends[1] is None and how["high"] + how["thick"] < ends[0]["top"] < 8 and ends[0]["wing"] > how["thick"]
+    # A path beside the road goes in, a lane crosses over it, and each stays what it is.
+    path, lane = road.at(0, np.arange(560, 660, 4.0), 4.5)[:, :2], road.at(0, np.full(2, 605.0), np.array([-60.0, 60]))[:, :2]
+    parts = tunnel.stays_out((path, "path"), [tube])
+    assert len(parts) == 2 and all(len(q) == 2 and q[1] == "path" for q in parts) and len(tunnel.stays_out((lane, "lane"), [tube])) == 1
+    # Paving along the road goes in as well and leaves nothing on the hill beside the walls; a yard up there keeps all that is not in the tube.
+    area = lambda a, b, lo, hi: shapely.Polygon(road.at(0, np.r_[np.arange(a, b + 1, 4.0), np.arange(a, b + 1, 4.0)[::-1]], np.repeat([lo, hi], len(np.arange(a, b + 1, 4.0))))[:, :2])
+    paving, yard = area(560, 660, 4.0, how["room"][1] + 4 + how["thick"] + 2), area(600, 612, 0.0, 30.0)
+    middle = shapely.Point(road.at(0, np.array([605.0 + slant * 8]), np.array([8.0]))[0, :2]).buffer(6)
+    left, kept = tunnel.below(paving, [tube]), tunnel.below(yard, [tube])
+    assert len(shapely.get_parts(left)) == 2 and not left.intersects(middle) and left.area > 0.5 * paving.area
+    assert abs(kept.area - shapely.difference(yard, shapely.buffer(tube.outline(), 0.25)).area) < 1e-6 and kept.area > 0.5 * yard.area
+    # Paint: whole and broken lines go through, one that ends before the mouth does not.
+    paint = [{"wide": 0.12, "kind": "whole", "line": [[500, -3.5], [588, -3.5], [625, -3.4], [700, -3.4]], "strokes": [[500, 588], [600, 603], [624, 700]]},
+             {"wide": 0.12, "kind": [4.0, 12.0], "line": [[500, 0.0], [700, 0.0]], "strokes": [[s, s + 4] for s in np.arange(500, 700, 12.0) if not 586 < s < 621]}, {"wide": 0.12, "kind": "whole", "line": [[500, 2.0], [580, 2.0]], "strokes": [[500, 580]]}]
+    got = tunnel.carried(paint, 590.0, 620.0)
+    fresh = got[3:]
+    assert len(fresh) == 2 and next(p for p in fresh if p["kind"] == "whole")["strokes"] == [[588, 624]] and [600, 603] not in got[0]["strokes"]
+    assert np.allclose(next(p for p in fresh if p["kind"] != "whole")["strokes"], [[596, 600], [608, 612], [620, 624]]), fresh
+    # A handrail on the walk is a piece of its own in there, a step higher than the road.
+    pieces_ = lay.rail(road, 0, {"what": "fence", "line": [[560, 4.6], [650, 4.6]]}, np.arange(560, 651, 10.0), [], [tube])
+    assert [q.get("in", False) for q in pieces_] == [False, True, False] and abs(pieces_[1]["from"] - 594) < 1 and set(pieces_[1]["lift"]) == {0.15}
+
+
+def built_even(c):
+    """A closed line with a place every metre."""
+    s = np.r_[0, np.cumsum(np.hypot(*(np.roll(c, -1, 0) - c).T))]
+    at = np.linspace(0, s[-1], round(s[-1]), endpoint=False)
+    return np.stack([np.interp(at, s, np.r_[c[:, k], c[0, k]]) for k in (0, 1)], 1)
+
+
 def held(t):
     """A track is held to nothing that a Blender file does not ask for; a program with less room says so in a file, and names only what it knows."""
     free = limits.read(None)
@@ -1492,7 +1742,7 @@ def held(t):
 
 def main(names=()):
     """All parts, or those that are named."""
-    parts = (read_off, corrected, listed, floors, walls_of_houses, ground, edges, asking, units, by_rows, kinds_of_points, hairpin, colours, sharpened, gates, cuts, followed, wound, stood, repeated, rails, both_ways, grew, crossed, laid, tiles, held)
+    parts = (read_off, corrected, listed, floors, walls_of_houses, ground, edges, asking, units, by_rows, kinds_of_points, hairpin, colours, sharpened, gates, cuts, followed, wound, stood, repeated, rails, both_ways, grew, crossed, passed_over, by_itself, carried_, bored, laid, tiles, held)
     with tempfile.TemporaryDirectory(prefix="circuit-parts.") as t:
         for part in parts:
             if not names or part.__name__ in names:

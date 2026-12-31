@@ -77,6 +77,7 @@ Three habits save work:
 | `way.py take WAY TILE --who NAME` | Puts your name on the tile. `done` says it is finished, `leave` gives it back |
 | `way.py fetch WAY TILE` | Gets what the tile is made of. Writes `TILE.md`, the page its worker reads first |
 | `way.py road WAY TILE` | Draws the tile's road after its own paint, from one cut to the next |
+| `way.py crossings WAY TILE` | Lists every [bridge and tunnel](levels.md) of the tile, with a picture of each. Writes down the sure ones by itself |
 | `way.py along WAY TILE` | Pulls photo and laser straight along that road, and shows what the program finds |
 | `way.py desk WAY TILE` | Cuts the tile into pieces for readers, a folder each. `--take` brings home what they wrote |
 | `way.py stock WAY TILE` | Joins the program's finds with the readers' lists, and draws it all over the pictures |

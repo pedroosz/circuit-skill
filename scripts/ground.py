@@ -6,6 +6,7 @@ from scipy.ndimage import distance_transform_edt, grey_opening, map_coordinates
 
 # Kinds of laser points by the common standard (LAS 1.4), in one place for all who ask. What is surely no ground: low, middle and high plants, houses, mistakes far below and far above.
 STANDING = (3, 4, 5, 6, 7, 18)
+BRIDGE = 17
 OBJECT = 255  # ours, in no survey's files: "something stands there", from surveys that put trees, cars, rails and the decks of bridges into one kind
 KINDS = {"unknown": 1, "ground": 2, "plants": 5, "house": 6, "mistake": 7, "water": 9, "object": OBJECT}
 
@@ -108,27 +109,106 @@ def fill(image, empty):
     return image[tuple(distance_transform_edt(empty, return_distances=False, return_indices=True))]
 
 
-def bare_ground(grid, p):
-    """Height of the ground without houses, trees and cars: the lowest points, opened with wider and wider windows
-    (the idea of Pingel, Clarke and McBride 2013); what stands out by more than the slope allows is taken off."""
-    maybe = (p["last"] > 0) & lies(p)
+def knows_bridges(p):
+    """A survey that calls bridges by their own name has been looked through: what it calls ground is ground, narrow banks too."""
+    return bool((p["kind"] == BRIDGE).any())
+
+
+def lowest_points(grid, p):
+    """The lowest point in every cell, the nearest one's where there is none, and which cells those are."""
+    maybe = (p["last"] > 0) & (p["kind"] == 2 if knows_bridges(p) else lies(p))
     k, ok = grid.cells(p["x"][maybe], p["y"][maybe])
     low = grid.lowest(k, p["z"][maybe][ok])
     empty = ~np.isfinite(low)
-    low = fill(low, empty)
+    return fill(low, empty), empty
+
+
+def bare_ground(grid, p):
+    """Height of the ground without houses, trees and cars: the lowest points, opened with wider and wider windows
+    (the idea of Pingel, Clarke and McBride 2013); what stands out by more than the slope allows is taken off."""
+    low, empty = lowest_points(grid, p)
     # Single points far under all others are mistakes of the laser.
     around = grey_opening(-low, 5)
     low = np.where(-low - around > 1.0, -around, low)
     stands = np.zeros(low.shape, bool)
     surface = low
     # Classed houses are gone already; without classes the windows must reach over a hall.
-    widest = 13 if (p["kind"] == 6).any() else 45
+    widest = 4 if knows_bridges(p) else 13 if (p["kind"] == 6).any() else 45
     for r in range(1, int(widest / grid.cell) + 1, max(1, int(widest / grid.cell / 13))):
         opened = grey_opening(surface, size=(2 * r + 1, 2 * r + 1))
         stands |= surface - opened > 0.16 * r * grid.cell + 0.12
         surface = opened
     gone = empty | stands
     return smooth_holes(np.where(gone, np.nan, low)), gone
+
+
+def banks(grid, p, bare, c, right, l, r, up, tilt, on, far=14.0, step=0.5):
+    """A road on a narrow bank: the windows of `bare_ground` take that away like a long house. Beside a road on a bank the ground falls away in a slope; beside a bridge's deck it is gone at once. So one goes outwards from
+    the road's edge, as long as there is no jump, and what one walks on is ground, the road itself too. `on`: where the road lies on the ground at all. -> the ground with the banks, one height for each cell."""
+    from scipy.ndimage import minimum_filter1d
+
+    low = grey_opening(lowest_points(grid, p)[0], max(3, round(5 / grid.cell)))  # no wall, no post
+    n, v = len(c), np.arange(0, far, step)
+    out, sides, places, heights = bare.copy(), [], [], []
+    for side, wide in ((-1, l), (1, r)):
+        off = side * (wide[:, None] + v[None])
+        q = c[:, None] + off[..., None] * right[:, None]
+        z = grid.at(low, q)
+        walk = np.cumprod(np.abs(np.diff(np.c_[up + tilt * side * wide, z], axis=1)) < 1.2 * step + 0.1, axis=1).sum(1) * on
+        walk = minimum_filter1d(walk, 5, mode="wrap")
+        good = np.arange(len(v))[None] < walk[:, None]
+        sides.append(walk * step >= 3)
+        places.append(q[good])
+        heights.append(z[good])
+    t = np.linspace(-1, 1, 25)[None]
+    off = np.where(t < 0, t * l[:, None], t * r[:, None])
+    good = np.broadcast_to((sides[0] | sides[1])[:, None], (n, 25))
+    places.append((c[:, None] + off[..., None] * right[:, None])[good])
+    heights.append((up[:, None] + tilt[:, None] * off)[good])
+    k, ok = grid.cells(*np.concatenate(places).T)
+    z = np.concatenate(heights)[ok]
+    count = np.bincount(k, minlength=bare.size)
+    mean = np.bincount(k, z, bare.size) / np.maximum(count, 1)
+    there = (count > 0).reshape(bare.shape)
+    mean = mean.reshape(bare.shape)
+    out[there & (mean > bare + 0.1)] = mean[there & (mean > bare + 0.1)]
+    return out
+
+
+def under_decks(grid, bare, empty, c, right, up, tilt, l, r, on, beside=2.5, most=80):
+    """Under a deck nobody saw the ground, and what was filled in between its banks lies too high for the road that goes through. There the ground goes on as it is before and behind the deck, the road and a strip beside it, and rises from there to its banks.
+    `on`: where the road lies on the ground. Longer stretches than `most` metres that nobody saw are no deck's."""
+    n, out = len(c), bare.copy()
+    v = np.linspace(-0.8, 0.8, 9)[None]
+    off = np.where(v < 0, -v * -l[:, None], v * r[:, None])
+    dark = (grid.at(empty.astype("f4"), c[:, None] + off[..., None] * right[:, None]).mean(1) > 0.5) & on
+    if not dark.any() or dark.all():
+        return out
+    first = int(np.flatnonzero(~dark)[0])  # a stretch may lie over the start line
+    turned = np.roll(dark, -first)
+    edge = np.flatnonzero(np.diff(np.r_[0, turned.astype(int), 0]))
+    side = np.arange(-30, 31.0)
+    known = np.where(empty, np.nan, bare)
+    near = np.zeros(bare.shape, bool)
+    section = lambda m: np.median([grid.at(bare, c[k % n] + side[:, None] * right[k % n]) - up[k % n] - tilt[k % n] * side for k in m], 0)
+    for a, b in zip(edge[::2] + first, edge[1::2] + first):
+        if not 3 <= b - a <= most:
+            continue
+        before, behind = section(range(a - 9, a - 4)), section(range(b + 4, b + 9))
+        m = np.arange(a - 4, b + 4, 0.5)
+        k = np.round(m).astype(int) % n
+        t = np.clip((m - a) / max(b - a, 1), 0, 1)[:, None]
+        fine = np.arange(-30, 30.1, 0.5)
+        at = lambda s: np.interp(fine, side, s)[None]
+        z = up[k][:, None] + tilt[k][:, None] * fine + (1 - t) * at(before) + t * at(behind)
+        q = c[k][:, None] + fine[None, :, None] * right[k][:, None]
+        i, ok = grid.cells(*q.reshape(-1, 2).T)
+        low = np.full(bare.size, np.inf)
+        np.minimum.at(low, i, np.where((fine > -l[k][:, None] - beside) & (fine < r[k][:, None] + beside), z, np.inf).ravel()[ok])
+        low = low.reshape(bare.shape)
+        known = np.where(empty & np.isfinite(low), low, known)
+        near[np.unravel_index(i, bare.shape)] = True
+    return np.where(near & empty, smooth_holes(known), out).astype(bare.dtype)
 
 
 def smooth_holes(z):

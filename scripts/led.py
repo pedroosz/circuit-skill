@@ -78,7 +78,7 @@ def both(left, right, bare, e, half, reach, wide=(-0.9, 1.6), read=None):
     return o[i], h[j], seen[np.arange(n), i, j]
 
 
-def follow(way, photo, a, long, begin, end, read=(), more=60.0):
+def follow(way, photo, a, long, begin, end, read=(), more=60.0, dark=()):
     """The road from metre `a` over `long` metres: [{s, c, a, half, seen, ...}] every WINDOW metres, `c` its middle, half way between its edges. `begin`, `end`: the given pieces at both cuts. `read`: [{line = [[metre, metres to the
     right of the map's line, half the width if it is another there], ...]}], where somebody says where the middle runs, because the edges are hidden or there are others close by. With `smooth = true` the places read are joined by an even
     curve over the ground and not along the map's line: that has a corner where a slip road leaves, and no road has."""
@@ -115,6 +115,9 @@ def follow(way, photo, a, long, begin, end, read=(), more=60.0):
         line = np.stack([gaussian_filter1d(line[:, j], calm, mode="nearest") for j in (0, 1)], 1)
         s, e, rgb = pulled(way, photo, line, reach + max(halves) + 3.5)
         left, right, bare = edges(rgb, e, 6.0 if reach > 2 else 4.0)
+        for p, q in dark:  # in a tunnel the photo shows what lies over it: there the road goes on beside the map's line as it came
+            on = (s - more > p) & (s - more < q)
+            left[on] = right[on] = bare[on] = 0
         every = int(STEP / ROW)
         k = s[::every].astype(int)
         right_ = built.heading(line, False)[1]

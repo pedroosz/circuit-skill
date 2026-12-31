@@ -50,6 +50,27 @@ def ground(p):
     return 400 + HILL * np.sin(p[:, 0] / 90) + 0.02 * p[:, 1]
 
 
+def fly(folder, rng, p, z, kind, light, rgb, colours=True):
+    """The laser's file of these points."""
+    passes = rng.integers(0, 2, len(p))  # two flights, three centimetres apart
+    z += np.where(passes == 1, 0.03, 0) + rng.normal(0, 0.02, len(p))
+    turn = pyproj.Transformer.from_crs(Place(WHERE).crs, CRS, always_xy=True)
+    x, y = turn.transform(*p.T)
+    h = laspy.LasHeader(point_format=3, version="1.2")
+    h.scales, h.offsets = [0.001] * 3, [x.min(), y.min(), 0]
+    h.add_crs(pyproj.CRS(CRS))
+    las = laspy.LasData(h)
+    las.x, las.y, las.z = x, y, z
+    las.classification, las.intensity = kind.astype("u1"), light.astype("u2")
+    las.return_number = las.number_of_returns = np.ones(len(p), "u1")
+    las.gps_time = 1000 + passes * 600 + rng.uniform(0, 60, len(p))
+    if colours:
+        for k, name in enumerate(("red", "green", "blue")):
+            setattr(las, name, (np.clip(rgb[:, k] + rng.normal(0, 3, len(p)), 0, 255) * 256).astype("u2"))
+    folder.mkdir()
+    las.write(folder / "one.laz")
+
+
 def survey(folder, colours=True):
     rng = np.random.default_rng(5)
     c = lap()
@@ -93,23 +114,7 @@ def survey(folder, colours=True):
     bridge = (s > 620) & (s < 634) & (np.abs(side) < 30)  # its deck is called ground, as some surveys do
     z[bridge] = ground(p[bridge]).mean() + 6
     rgb[bridge] = (170, 170, 165)
-    passes = rng.integers(0, 2, len(p))  # two flights, three centimetres apart
-    z += np.where(passes == 1, 0.03, 0) + rng.normal(0, 0.02, len(p))
-    turn = pyproj.Transformer.from_crs(Place(WHERE).crs, CRS, always_xy=True)
-    x, y = turn.transform(*p.T)
-    h = laspy.LasHeader(point_format=3, version="1.2")
-    h.scales, h.offsets = [0.001] * 3, [x.min(), y.min(), 0]
-    h.add_crs(pyproj.CRS(CRS))
-    las = laspy.LasData(h)
-    las.x, las.y, las.z = x, y, z
-    las.classification, las.intensity = kind.astype("u1"), light.astype("u2")
-    las.return_number = las.number_of_returns = np.ones(len(p), "u1")
-    las.gps_time = 1000 + passes * 600 + rng.uniform(0, 60, len(p))
-    if colours:
-        for k, name in enumerate(("red", "green", "blue")):
-            setattr(las, name, (np.clip(rgb[:, k] + rng.normal(0, 3, len(p)), 0, 255) * 256).astype("u2"))
-    folder.mkdir()
-    las.write(folder / "one.laz")
+    fly(folder, rng, p, z, kind, light, rgb, colours)
     return c, right, along, move
 
 
@@ -117,7 +122,7 @@ def run(*words, good=True):
     words = [*words, "--anyway"] if words[0] in ("write", "blend", "build") else words  # nobody photographed this circuit; the steps have their own test
     p = subprocess.run([sys.executable, str(HERE / "circuit.py"), *map(str, words)], capture_output=True, text=True, env={**os.environ, "CIRCUIT_DEBUG": "1" if good else ""})
     said = p.stdout + p.stderr
-    assert (p.returncode == 0) == good, f"{words}: ended with {p.returncode}\n{said}"
+    assert good is None or (p.returncode == 0) == good, f"{words}: ended with {p.returncode}\n{said}"
     assert "Traceback" not in said, said
     return said
 
@@ -505,6 +510,7 @@ print("FOUND " + json.dumps(dict(turned=float(turned.sum()), wall=wall, yard=yar
 
 
 def main():
+    import test_levels
     import test_parts
     test_parts.main()
     words()
@@ -520,6 +526,7 @@ def main():
     a_bulge()
     swept_walls()
     the_lap_is_no_street()
+    test_levels.main()
     with tempfile.TemporaryDirectory(prefix="circuit-test.") as t:
         t = Path(t)
         c, right, along, home = survey(t / "laz")
@@ -697,11 +704,9 @@ rough_line = {[[float(a), float(b)] for a, b in zip(lat, lon)]}\n[laser]\nfolder
         live(recipe, work, out, t)
 
         # --- what cannot be is said in one sentence ---
-        eight = [place.to_degrees.transform(200 * np.sin(a), 100 * np.sin(2 * a))[::-1] for a in np.linspace(0, 2 * np.pi, 60, endpoint=False)]
         for change, word in (
             (text.replace(str(t / "laz"), str(t / "none")), "no folder"),
             (re.sub(r"rough_line = .*", f"rough_line = {[[float(a) + 0.05, float(b)] for a, b in zip(lat, lon)]}", text), "0 % of the lap"),
-            (re.sub(r"rough_line = .*", f"rough_line = {[list(map(float, q)) for q in eight]}", text), "crosses itself"),
             (re.sub(r"rough_line = .*", "rough_line = [[47.0, 8.0], [47.0002, 8.0], [47.0002, 8.0003]]", text), "100 m"),
         ):
             bad = t / "bad.toml"

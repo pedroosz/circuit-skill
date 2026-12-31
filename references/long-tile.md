@@ -41,7 +41,7 @@ A carriageway beside the driven one is measured too. It is part of the picture, 
 
 `way.py road WAY TILE` starts from the piece given at one cut. It follows the painted lines to the next cut, window by window. Then it lays a road through them as builders do: straights, even bends, and what eases between them.
 
-The height is one calm surface through the bare ground between the edge lines. On a bridge, the bare ground is the one below, so the laser's points on the deck count instead.
+The height is one calm surface through the bare ground between the edge lines. On a bridge, the bare ground is the one below, so the laser's points on the deck count instead. In a tunnel, where the laser sees no road, line and height go through evenly from mouth to mouth.
 
 ### What it writes
 
@@ -104,9 +104,10 @@ The program finds by itself: every painted line, the rims of the asphalt, thin l
 
 1. `way.py along WAY TILE` makes the pictures.
 2. `way.py stock WAY TILE` writes a first draft of the list, `WAY.tiles/TILE.toml` beside the recipe.
-3. Read each picture and correct the list. [What to write down](long-entries.md) explains the pictures and every entry.
-4. Run `stock` again. It joins your list with the program's finds and draws all of it over the pictures, in `along/`.
-5. Go on until every line lies on its thing.
+3. `way.py crossings WAY TILE` lists the [bridges and tunnels](levels.md) and writes down the sure ones. Write down the others first.
+4. Read each picture and correct the list. [What to write down](long-entries.md) explains the pictures and every entry.
+5. Run `stock` again. It joins your list with the program's finds and draws all of it over the pictures, in `along/`.
+6. Go on until every line lies on its thing.
 
 **Read each picture.** A list made from the program's finds alone is wrong at every bay, bridge and side road.
 
@@ -123,7 +124,7 @@ The program finds by itself: every painted line, the rims of the asphalt, thin l
 | Lists | The narrow things the laser saw, and the program's draft |
 | `check.sh` | Draws what was written over the pictures, in seconds |
 
-A reader needs nothing else, so many can read at once. A small model is enough for most of it. What it writes is mostly right but not complete. So let somebody better look at the drawn pictures afterwards for what is missing.
+Bridges and tunnels are not part of the reading: write them into `TILE.toml` before you share it. A reader needs nothing else, so many can read at once. A small model is enough for most of it. What it writes is mostly right but not complete. So let somebody better look at the drawn pictures afterwards for what is missing.
 
 `--take` brings the files home beside the recipe as `TILE.PIECE.toml`, and `stock` reads them all.
 

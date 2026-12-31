@@ -170,7 +170,7 @@ If you have only 30 m heights and no picture, the line can only come from the op
 
 - **Map and picture can be 10 m apart**, and so can two pictures. Choose the one the road is measured in, and move the others to it.
 - **A satellite's colours lie 9 to 15 m off its sharp grey picture**, differently each time. `fetch` measures and corrects this. If you read a satellite picture yourself, do the same.
-- **Bridges over the road:** the laser sees the deck, not the road below.
+- **Bridges over the road:** the laser sees the deck, not the road below. In a tunnel it sees nothing of the road. See [Bridges and tunnels](levels.md).
 
 ### Width and edges
 

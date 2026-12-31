@@ -12,6 +12,7 @@ from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 
 import beside
+import levels
 import pieces
 import road as roads
 import strips
@@ -102,8 +103,9 @@ def write(recipe, folder, to):
     if half.min() < least or half.max() > most:
         said.append(f"the road is {2 * half.min():.1f} to {2 * half.max():.1f} m wide: held between {2 * least:g} and {2 * most:g}")
     half = np.clip(half, least, most)
-    if (at := crosses(mid)) is not None:
-        raise SystemExit(f"the lap crosses itself near {at}: a circuit with a bridge over itself cannot be built yet")
+    entries = levels.said(recipe)
+    if not MOST["levels"] and (at := crosses(mid)) is not None:
+        raise SystemExit(f"the lap crosses itself near {at}: what this is made for has one height at each place")
     lap = np.hypot(*(np.roll(mid, -1, 0) - mid).T).sum()
     if no := why_not(lap, 0):
         raise SystemExit(f"the lap is {lap:.0f} m long, {no}")
@@ -124,10 +126,21 @@ def write(recipe, folder, to):
     d /= np.hypot(*d.T)[:, None]
     road = beside.Road(c, np.stack([d[:, 1], -d[:, 0]], 1), fine(half), fine(half))
 
+    mark = levels.marks(entries if MOST["levels"] else {}, len(c), t["lap_m"])
+    pairs = levels.meetings(c, fine(z))
+    if open_ := levels.unsaid(pairs, mark):
+        raise SystemExit(levels.which(*open_[0]))
+    zone, tunnels = levels.crossing_zone(pairs, len(c)), mark == levels.TUNNEL
+    # The land, and all that lies on it, knows the road only where that is on the ground.
+    low_road, lies = road, mark == levels.GROUND
+    if not lies.all():
+        low_road = beside.Road(*(v[lies] for v in (road.c, road.right, road.l, road.r)))
+    tilt = np.tan(np.radians(fine(bank)))
+
     # --- the ground, before anything is laid on it ---
     parks = town.yards(recipe | by_hand, folder, t, road)
     paved = [a["points"] for a in t["areas"] if a["kind"].startswith(("Asphalt", "Concrete")) and len(a.get("points", ())) > 2] + [q for q, kind in parks if kind in ("Asphalt", "Concrete")]
-    grid, net, floors, edges = land(recipe, folder, road, low, c, fine(z) - low, np.tan(np.radians(fine(bank))), [(q, high) for q, high, _ in feet], paved,
+    grid, net, floors, edges = land(recipe, folder, low_road, low, c[lies], (fine(z) - low)[lies], tilt[lies], [(q, high) for q, high, _ in feet], paved,
                               (t["pit"]["points"], t["pit"]["width"]) if t.get("pit") else None)
     # Where it makes a step an outline ends, and another one begins.
     level = lambda q: on_one_level(q, edges["steps"] + [{"line": r, "lean": 0.1} for r in edges["dug"]])
@@ -139,6 +152,15 @@ def write(recipe, folder, to):
         whole += [a] if parts[0] is a["points"] else [a | {"points": q.tolist(), "of": abs(beside.size_of(a["points"]))} for q in parts]
     if edges["steps"]:
         said.append(f"the ground makes {len(edges['steps'])} steps, {sum(q['wall'] for q in edges['steps'])} of them held by a wall; {len(whole) - len(t['areas']) + len(parks) - parks_before} cuts through what is laid over them")
+    built = None
+    if MOST["levels"] and any(entries[k] for k in ("bridge", "over", "tunnel")):
+        built, ground_there = levels.build(recipe, folder, entries, road, fine(z) - low, tilt, t["lap_m"], grid, net, low)
+        whole = levels.clipped(whole, built, mark, n)
+        # What the survey took for a house is the deck itself.
+        decks = [np.asarray(q, float) for q in built["decks"]]
+        t["houses"] = [h for h in t["houses"] if not any(beside.inside(q, np.mean(h["points"], 0)[None])[0] for q in decks)]
+        t["built_over"] += decks
+        said.append(f"on more than one level: {len(built['bridges'])} bridges of the lap, {len(built['overs'])} over it, {len(built['tunnels'])} tunnels")
     t["areas"] = whole
 
     # --- areas: what stands first lies on top ---
@@ -198,8 +220,10 @@ def write(recipe, folder, to):
         # lies beside another place of the road: again.
         for _ in range(4):
             i, side, off = road.place(q)
+            off = np.where(zone[i], clear, off)  # it may stand beside the other piece of the lap, above or below
             q = q + (np.where((off > -1) & (off < clear), clear - off, 0) * side)[:, None] * road.right[i]
-        ok = road.place(q)[2] > clear - 0.1
+        i, _, off = road.place(q)
+        ok = ((off > clear - 0.1) | zone[i]) & ~(tunnels[i] & (off < 5))  # a tunnel has walls of its own
         cut = np.nonzero(ok[1:] != ok[:-1])[0] + 1
         for a, b in zip(np.r_[0, cut], np.r_[cut, len(q)]):
             # A curve is drawn through its points, and after a long straight piece it swings out by a hand or two, over the road where a wall stands close.
@@ -211,6 +235,10 @@ def write(recipe, folder, to):
         said.append(f"{len(walls) - MOST['walls']} of the shortest walls left out")
     holes = beside.gaps([w[2] for w in walls], [h["points"] for h in t["houses"]], road)
     said += open_gaps(t, holes, t["lap_m"] / len(road.c))
+    if built:
+        built["rails"] = levels.bare_sides(built, road, fine(z) - low, tilt, [w[2] for w in walls])
+        if built["rails"]:
+            said.append(f"nobody has drawn a wall or a rail along {len(built['rails'])} sides of the lap's own bridges: a plain railing is put there, a guess")
     walls = [f"        (kind: {kind}, line: Through(closed: false, points: {points(q, 2 if round_m else 1)}){paint})," for _, kind, q, paint in walls[: MOST["walls"]]]
 
     # --- buildings of the circuit: the near and the big ones ---
@@ -238,6 +266,8 @@ def write(recipe, folder, to):
 
     # --- trees ---
     trees = np.array([x["tree"][:3] for x in t["trees"]], float).reshape(-1, 3)
+    if built and len(trees):
+        trees = trees[~np.any([np.zeros(len(trees), bool)] + [beside.inside(q, trees[:, :2]) for q in decks], axis=0)]
     if len(trees):
         far = road.place(trees[:, :2])[2]
         least = float(recipe.get("least_tree_m", 2))  # lower ones are shrubs; what was drawn by hand is not left out for that
@@ -254,7 +284,7 @@ def write(recipe, folder, to):
         worth = np.argsort(np.where(far < 60, 0, far / np.clip(trees[:, 2], 3, 20)), kind="stable")
         trees = trees[np.sort(worth[: MOST["trees"]])]
 
-    whole, about = town.town(recipe | by_hand, folder, t, road, low, number, points, text, parks) if recipe.get("town_m", 700) > 0 else (None, "")
+    whole, about = town.town(recipe | by_hand, folder, t, low_road, low, number, points, text, parks) if recipe.get("town_m", 700) > 0 else (None, "")
     (folder / "stands.json").write_text(json.dumps([np.round(q, 2).tolist() for q, *_ in feet]))
     # A height that was given by hand is written as so much above the one that the building finds by itself.
     for (_, high, one), own in zip(feet, floors):
@@ -269,6 +299,7 @@ def write(recipe, folder, to):
     place.mkdir(parents=True, exist_ok=True)
     (place / "land.grid").write_bytes(grid.tobytes())
     (place / "steps.json").write_text(json.dumps(edges))
+    levels.write(place, built, ground_there if built else None)
     margin = recipe.get("land_m", 700)
     surface = f'\n        surface: {recipe["surface"]},' if "surface" in recipe else ""
     note = folder / "tint.json"  # what `tint` has made

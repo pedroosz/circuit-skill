@@ -2,6 +2,8 @@
 
 import numpy as np
 
+import spans
+
 LEAST = 4.0  # metres along the road: a sheet narrower than this is a gantry with its boards, or a pipe
 FLAT, FULL = 0.7, 0.5  # a deck: this share of its points lies within a quarter of a metre of one plane, and it has this many of them a square metre, of what the road has. A tree's crown over the road is not flat, wires are not full
 
@@ -45,7 +47,7 @@ def find(road, points, here, floor=3.6, roof=16.0):
                 continue
             c = road.at(k, first + (i + j) / 2)[:2]
             in_it = lanes & (m >= first + i) & (m <= first + j)
-            if any(np.hypot(*(c - t)) < 45 for t in taken):
+            if near_deck(over, c[None], 2.0).any() or any(np.hypot(*(c - t)) < 4 for t in taken):  # found already, from another lane
                 continue
             taken.append(c)
             if sheet(q[near][in_it], z[near][in_it]) < FLAT or a_square_metre(q[near][in_it]) < FULL * road_has:
@@ -162,13 +164,26 @@ def piers(road, one, rims, least=1.2):
     return np.round(out, 2).tolist()
 
 
+def by_hand(road, said, step=2.0):
+    """A bridge that no laser has: square across the road at its place, or turned by `turn` degrees clockwise, level, from one side of its opening to the other and some metres on."""
+    k = said["stretch"] - 1
+    c, d = road.at(k, said["at"][0]), road.at(k, said["at"][0] + 1.0)[:2] - road.at(k, said["at"][0] - 1.0)[:2]
+    a = np.arctan2(d[0], d[1]) + np.pi / 2 + np.radians(said.get("turn", 0.0))
+    way, far = np.array([np.sin(a), np.cos(a)]), 1 / max(np.cos(np.radians(said.get("turn", 0.0))), 0.3)
+    v = np.arange((said["opening"][0] - 4) * far, (said["opening"][1] + 4) * far + step, step)
+    return {"line": np.c_[c[:2] + v[:, None] * way, np.full(len(v), c[2] + said["top_m"])].round(3).tolist(), "wide": float(said["wide_m"])}
+
+
 def as_read(road, over, said):
     """What somebody saw below a bridge that the laser found: between which two walls it is open, and where it stands in between. All of it in metres to the right of the road's line; the laser looks at a deck from above and knows neither."""
     k = said["stretch"] - 1
     c = road.at(k, said["at"][0])[:2]
     away = lambda one: np.hypot(*(np.array(one["line"])[:, :2] - c).T).min()
     if not over or away(one := min(over, key=away)) > 15:
-        raise SystemExit(f"[[over]] at {said["at"][0]}: the laser has no bridge over the road there")
+        if not {"top_m", "wide_m"} <= set(said):
+            raise SystemExit(f"[[over]] at {said['at'][0]}: the laser has no bridge over the road there. Say how high its surface is over the road, top_m, and how wide it is, wide_m; `turn` if it does not go square across")
+        one = by_hand(road, said)
+        over.append(one)
     line = np.array(one["line"])
     s = np.r_[0, np.cumsum(np.hypot(*np.diff(line[:, :2], axis=0).T))]
     # It may go on in both directions as it lies: a wall can stand behind what the laser took for the deck's end.
@@ -181,7 +196,9 @@ def as_read(road, over, said):
     a, b = sorted(at(v) for v in said["opening"])
     a, b = a - 0.5, b + 0.5  # the wall under its end is a metre thick
     keep = np.unique(np.r_[a, s[(s > a + 1) & (s < b - 1)], b])
+    one["found"], one["cut"] = one["line"], True  # as the laser had it: behind the wall the road goes on over a bank that nobody has measured
     one["line"] = np.stack([np.interp(keep, s, line[:, i]) for i in range(3)], 1).round(3).tolist()
+    one |= {n: said[n] for n in spans.KEYS.split() if n in said}
     one["piers"] = [round(at(v) - a, 2) for v in said.get("piers", [])]
     one["walls"] = 9.0
 

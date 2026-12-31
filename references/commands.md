@@ -11,7 +11,7 @@ There are three steps before anything is built. Each one needs the step before i
 | Step | Commands | Done when |
 |---|---|---|
 | **1. Gather** | `new`, `fetch`, `photos` | The data for the place is there |
-| **2. Read the road** | `trace`, `look` | Road, pit lane and barriers are right |
+| **2. Read the road** | `trace`, `crossings`, `look` | Road, bridges, pit lane and barriers are right |
 | **3. Take stock** | `models` | Everything beside the road is on a list |
 
 Then `circuit build NAME` makes the Blender file. It waits until all three steps are done. To see a rough version sooner, add `--anyway`.
@@ -33,6 +33,7 @@ Run them in a folder of your own, because everything lands there. `NAME` is a na
 | Command | What it does |
 |---|---|
 | `circuit trace NAME` | Finds the road and what lies beside it, in half a minute. Prints the places it is unsure of |
+| `circuit crossings NAME` | Lists every bridge and tunnel of the lap, with a picture of each. Writes down the sure ones by itself. See [Bridges and tunnels](levels.md) |
 | `circuit look NAME` | Makes `look.html`, a page to correct the result on. Also makes pictures of the whole lap in `sheets/` and `strips/` |
 
 **Take stock**
@@ -87,6 +88,7 @@ The point you give to `--at` picks the track, so put it on the road. If it lies 
 | | A pit lane that joins the road at both ends, has no corner and has nothing standing in it |
 | | Nothing lying or standing on the road, and no outline that crosses itself |
 | | A barrier on both sides of every metre, or your word that there is none |
+| | An entry for every bridge and tunnel |
 | 3 inventory | A model, a photo and a size for every thing, and how the size was measured |
 | | Which barrier stands along every metre, and which trees grow where |
 | | Your own models built |
@@ -135,9 +137,8 @@ Every problem ends in one sentence. To see where in the program it happened, put
 
 ## What it cannot do
 
-- **A lap that crosses itself**, on a bridge or level. The tool refuses it and names the place.
-- **A lap on several levels**, with tunnels or a city above it. That needs modelling by hand.
-- **Bridges over the road** are removed from the heights but not built. Add one to the [list of things](photos.md#3-the-list).
+- **A lap that crosses itself at one height.** On a bridge or in a tunnel it can be built: see [Bridges and tunnels](levels.md).
+- **A bridge or tunnel over the start line.** Move `start` in the recipe.
 - **Laps under 100 m or over 25 km**, or more than 7 km across. Longer roads go in tiles, with `way.py`: see [Long roads](long.md).
 - **Bumps under 5 cm** are smoothed away, because the laser cannot measure them reliably.
 

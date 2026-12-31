@@ -10,9 +10,10 @@ from scipy.signal import savgol_filter
 import asbuilt
 import beside
 import built
+import crossings
 import ground
+import levels
 import road
-from shape import meets
 from sources import Place, choose_lap
 
 NODE = 10.0  # metres from node to node of the road; a kart track has closer bends
@@ -127,20 +128,25 @@ def trace(recipe, folder):
         weak.append((0, 0, "start", "the start line of the recipe lies far from the road"))
     c, right, l, r = (np.roll(v, -first, 0) for v in (c, right, l, r))
     sure = [np.roll(v, -first) for v in sure]
+    entries = levels.said(recipe)
+    if not blind:
+        for q in entries["tunnel"]:
+            c, right, l, r = levels.through(c, right, l, r, *(int(round(v)) for v in levels.on_metres(q["along"], len(c), len(c))), lap + shift)
     design, even = None, False
     by_list = recipe.get("built") or {}
     # What the edges say, metre by metre, is not yet a road: it is drawn anew as somebody builds one, and laid on them. All that is found
     # beside the road is measured from this line, so it comes first.
     if not blind and not by_list.get("bends") and recipe.get("built") is not False:
         fine = (grid, rgb) if photo is not None and float(photo["cell"]) <= 0.7 else None
-        hidden = np.zeros(len(c), bool)
+        mark = levels.marks(entries, len(c), len(c))
+        hidden = levels.below(c, l, r, levels.meetings(c), mark)
         if p is not None:
             # What looks like the road's edge under a bridge is the rim of its deck.
             at, high, *_ = road.heights(p, c, right, l, r)
             for a, b in road.decks(high):
                 hidden[np.arange(at[a] - 6, at[a] + 2 * (b - a) + 6) % len(c)] = True
         even = True
-        c, right, half, bend, (_, sl, _, sr) = asbuilt.build(c, right, l, r, sure, fine, recipe.get("edge"), print, hidden, least)
+        c, right, half, bend, (_, sl, _, sr) = asbuilt.build(c, right, l, r, sure, fine, recipe.get("edge"), print, hidden, least, mark == levels.TUNNEL)
         for a, b in stretches(half < least / 2 + 0.05, 4):
             weak.append((a, b % len(half), "edge", f"the road is only {2 * half[np.arange(a, b + 1) % len(half)].min():.1f} m wide here: both edges follow the same line. Say where they are, with an [[edge]] on each side"))
         l, r, sure = half, half.copy(), [sl, sr]
@@ -160,19 +166,20 @@ def trace(recipe, folder):
             step = c[k] - moved
             shift = shift + np.median(step[d < 15], 0) if (d < 15).any() else shift
             moved = lap + shift
-    if crossing := meets(c):
-        raise SystemExit(f"the lap crosses itself at {crossing[0]:.0f} m and {crossing[1]:.0f} m, on a bridge or at one level: a map cannot hold that")
+    mark = levels.marks(entries, n, n)
+    tunnels = mark == levels.TUNNEL
     say("road")
 
     if p is not None:
         at, high, bank, error, count, between, passes = road.heights(p, c, right, l, r)
+        high[np.convolve(np.r_[tunnels[-4:], tunnels, tunnels[:4]], np.ones(9), "valid")[at] > 0] = np.nan  # there the laser sees the hill, and at its mouths a bit of both
         for a, b in road.decks(high):
             high[np.arange(a, b) % len(at)] = np.nan
             if not even:
                 c, right, l, r = road.under(c, right, l, r, at[a], at[a] + 2 * (b - a))
             weak.append((at[a], at[b % len(at)], "height", "a bridge over the road: its deck was taken out of the heights, the edges under it are a guess"))
         known = np.isfinite(high)
-        if known.mean() < 0.8:
+        if known[~tunnels[at]].mean() < 0.8:
             raise SystemExit("the road has no laser points over long stretches: is this the right survey?")
         high, before, after = road.level_passes(at, c, high, passes)
         fix = lambda v: np.interp(at, at[known], v[known], period=n)
@@ -183,11 +190,11 @@ def trace(recipe, folder):
         rough = raw - smooth
         print(f"  heights: {smooth.min():.1f} to {smooth.max():.1f} m; one place is sure to {100 * np.nanmedian(error):.1f} cm; left over beside the smooth line {100 * rough.std():.1f} cm")
         print(f"  passes of the aeroplane differ by {100 * before[0]:.1f} cm (worst {100 * before[1]:.1f}), levelled {100 * after[0]:.1f} cm (worst {100 * after[1]:.1f})")
-        for a, b in stretches(~known | (count < 60), 3):
+        for a, b in stretches((~known | (count < 60)) & ~tunnels[at], 3):
             weak.append((at[a], at[b % len(at)], "height", "few or no laser points on the road here: under a bridge or trees?"))
         for a, b in stretches(np.abs(rough) > 0.035, 1):
             weak.append((at[a], at[b % len(at)], "height", f"the ground jumps by {100 * np.abs(rough[np.arange(a, b + 1) % len(at)]).max():.0f} cm: a real edge, a repair or a car that stood there?"))
-        levels = {"before_cm": rounded(np.array(before) * 100, 1), "after_cm": rounded(np.array(after) * 100, 1)}
+        agree = {"before_cm": rounded(np.array(before) * 100, 1), "after_cm": rounded(np.array(after) * 100, 1)}
     else:
         at = np.arange(0, n, 2)
         smooth = wide.at(bare, c[at]).astype(float)
@@ -207,10 +214,20 @@ def trace(recipe, folder):
             smooth = nd.gaussian_filter1d(smooth, 40, mode="wrap")
             bank = np.zeros(len(at))
             weak.append((0, 0, "height", "heights are the world's 30 m model, true to some metres; bank is not known"))
+        up = np.interp(np.arange(n), at, smooth, period=n)
+        for q in entries["tunnel"]:  # the model has the hill, the road goes through it from mouth to mouth
+            a, b = (int(round(v)) for v in levels.on_metres(q["along"], n, n))
+            up[np.arange(a, b + 1) % n] = np.linspace(up[(a - 4) % n], up[(b + 4) % n], b - a + 1)
+        up, raised = levels.raised(up, entries, levels.meetings(c), mark, n)
+        weak += [(a, b, "height", said) for a, b, said in raised]
+        smooth = up[at]
         print(f"  heights: {smooth.min():.1f} to {smooth.max():.1f} m, from the "
               + ("contour lines" if "contours" in recipe.get("heights", {}) else "height model"))
-        levels = None
+        agree = None
 
+    up = np.interp(np.arange(n), at, smooth, period=n)
+    for i, k, h in levels.unsaid(levels.meetings(c, up), mark):
+        weak.append((i, i, "crossing", levels.which(i, k, h)))
     kerb = []
     if has_colour and (photo is None or float(photo["cell"]) < 0.4):
         for side, (look, width) in zip(("left", "right"), road.kerbs(grid, rgb, light, c, right, l, r)):
@@ -322,6 +339,8 @@ def trace(recipe, folder):
         # Nobody builds a wall in the middle of painted ground: that was a tent or a lorry on the day of the flight.
         deep = nd.distance_transform_edt(painted) * half.cell
         barriers = [b for b in barriers if (half.at(deep, b["points"], 0) > 2).mean() < 0.5]
+        # What stands on the hill over a tunnel does not stand beside the road.
+        barriers = [b for b in barriers if tunnels[way.place(b["points"])[0]].mean() < 0.5]
         # Yards and walls behind the first fence belong to the neighbours.
         sight, barriers = beside.in_sight(barriers, way, min(close, 70))
         before = len(grounds)
@@ -342,9 +361,12 @@ def trace(recipe, folder):
             print(f"  {len(slim)} narrow strips between road and wall")
         grounds += slim
         say(f"{len(barriers)} walls and fences, {sum(np.hypot(*np.diff(b['points'], axis=0).T).sum() for b in barriers):.0f} m")
+        hides = levels.below(c, l, r, levels.meetings(c), mark)
         for g, q in zip(holes := beside.gaps([b["points"] for b in barriers], [h["points"] for h in houses], way), beside.shows(holes, p, way)):
+            if tunnels[int(g["from"]) % n] and tunnels[int(g["to"]) % n]:
+                continue
             weak.append((g["from"], g["to"], "wall", f"{'left' if g['side'] < 0 else 'right'}: a gap of {g['long']} m, {np.mean(g['off']):.0f} m from the edge. "
-                         f"The laser hit something there along {100 * q:.0f} % of it: a rail, or a gate?", beside.gap_line(g, way)))
+                         f"The laser hit something there along {100 * q:.0f} % of it: a rail, or a gate?" + (" A bridge of the lap itself hides it there: most likely it goes on" if hides[np.arange(int(g['from']), int(g['from']) + int(g['long']) + 1) % n].mean() > 0.4 else ""), beside.gap_line(g, way)))
         plants = beside.trees(p, whole_box, way)
         say(f"{len(plants)} trees")
     else:
@@ -353,6 +375,15 @@ def trace(recipe, folder):
     if lane is None:
         weak.append((0, 0, "pits", "the map knows no pit lane: draw one if there is one"))
     say("pit lane")
+
+    # --- what passes over it and under it ---
+    if p is not None:
+        bare = ground.banks(wide, p, bare, c, right, l, r, up, whole, mark == levels.GROUND)
+        bare = ground.under_decks(wide, bare, empty, c, right, up, whole, l, r, mark == levels.GROUND)
+    crossed, *_ = levels.listed(folder, place, crossings.Lap(c, right, l, r, up, whole), lambda q: wide.at(bare, np.asarray(q, float)), p, shift)
+    if crossed:
+        print("  over the lap and under it (`crossings` draws each; ? nobody has written it down):", *crossings.told(crossed, levels.entered(entries)), sep="\n")
+    say(f"{len(crossed)} crossings")
 
     # --- what is written down ---
     np.savez_compressed(folder / "bare.npz", bare=bare, empty=empty, box=wide.box, cell=wide.cell, roofs=np.zeros((0, 0)) if roofs is None else roofs)
@@ -367,7 +398,7 @@ def trace(recipe, folder):
         "pit": None if lane is None else {"points": rounded(lane["points"], 1), "width": lane["width"]},
         "weak": [{"at": rounded(line[0][len(line[0]) // 2] if line else c[int((a + ((b - a) % n) / 2) % n)], 1), "from": int(a), "to": int(b), "what": w, "say": t,
                   **({"line": rounded(line[0], 1)} if line else {})} for a, b, w, t, *line in sorted(weak, key=lambda q: q[0])],
-        "passes": levels,
+        "passes": agree, "crossings": json.loads(json.dumps(crossed, default=float)),
     }
     (folder / "trace.json").write_text(json.dumps(out))
     print(f"weak places: {len(weak)}")

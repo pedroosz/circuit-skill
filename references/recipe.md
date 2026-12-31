@@ -150,9 +150,11 @@ Both keys take outlines: `[[[e, n], [e, n], ...]]`.
 | `under_bridges` | The laser took a bridge deck for ground, which leaves a jump beside the road below |
 | `rebuilt` | The ground was changed after the heights were taken, such as a levelled run-off or a building that is gone |
 
-**`under_bridges`:** draw from one end of the bridge to the other, and 3 m into both ends. Inside, the land follows the road. `check` names places where this may be needed.
+**`under_bridges`:** draw from one end of the bridge to the other, and 3 m into both ends. Inside, the land follows the road. With a laser that knows bridges this is mostly not needed. `check` names places where this may be needed.
 
 **`rebuilt`:** inside, the land continues from what lies around it. This also levels a stair or shaft in a yard. `check` names steps in the paving beside the road. Look at each one in the photo first.
+
+Bridges and tunnels themselves have entries of their own: `[[bridge]]`, `[[over]]`, `[[tunnel]]` and `[[nothing]]`. See [Bridges and tunnels](levels.md#all-keys).
 
 ## Land and surroundings
 

@@ -145,6 +145,30 @@ def concrete(m):
     s.link(0.9, s.out.inputs["Roughness"])
 
 
+def lining(m):
+    """Of a tunnel's walls: painted light once, dark with soot and splashed water from below."""
+    s = Shader(m)
+    at = s.place()
+    light = s.math("MULTIPLY", s.ramp(s.noise(at, 1.5, 5.0, 0.65), 0.3, 0.7, 0.72, 1.08), s.ramp(s.noise(at, 0.04, 2.0), 0.3, 0.7, 0.95, 1.05))
+    s.link(s.scaled((0.55, 0.54, 0.50), light), s.out.inputs["Base Color"])
+    s.link(0.6, s.out.inputs["Roughness"])
+
+
+def lamp(m, strength=60.0):
+    s = Shader(m)
+    s.link((1.0, 0.86, 0.66, 1.0), s.out.inputs["Emission Color"])
+    s.link(strength, s.out.inputs["Emission Strength"])
+
+
+def steel(m):
+    """Of a bridge's joint: dark, worn bare where the wheels go."""
+    s = Shader(m)
+    at = s.place()
+    s.link(s.scaled((0.16, 0.15, 0.145), s.ramp(s.noise(at, 0.25), 0.3, 0.7, 0.6, 1.3)), s.out.inputs["Base Color"])
+    s.link(0.55, s.out.inputs["Roughness"])
+    s.link(0.6, s.out.inputs["Metallic"])
+
+
 def loose(m):
     s = Shader(m)
     at = s.place()

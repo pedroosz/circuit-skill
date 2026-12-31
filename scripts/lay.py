@@ -21,8 +21,10 @@ import along
 import far
 import fronts
 import over
+import spans
 import squares
 import stock
+import tunnel
 import verge
 
 HERE = Path(__file__).resolve().parent
@@ -111,7 +113,7 @@ def beside(rim, others, level=1.5):
     return far, high
 
 
-def road_guides(road, s, hand_bridges, photo):
+def road_guides(road, s, hand_bridges, photo, tunnels=()):
     out, light = [], []
     for k, part in enumerate(road.parts):
         st = s["stretches"][k]
@@ -126,12 +128,17 @@ def road_guides(road, s, hand_bridges, photo):
             if b["stretch"] == k + 1:
                 a, z = road.metre(k, b["along"])
                 bridge[(m >= a - 0.01) & (m <= z + 0.01)] = 1
+        tube = np.zeros(len(m))
+        for b in tunnels:
+            if b["stretch"] == k + 1:
+                a, z = road.metre(k, b["along"])
+                tube[(m >= a - 0.01) & (m <= z + 0.01)] = 1
         rows = np.c_[p, np.degrees(np.arctan(tilt)), left, right]
         tone = tones(road, k, s, photo, m)
         light.append(tone)
         # A corner of the rim, where a bay begins or an apron ends, is a point of its own, and so are both ends of a bridge.
         hard = [i + d for i in np.flatnonzero(np.abs(np.diff(left, 2)) + np.abs(np.diff(right, 2)) > 0.08) for d in (1,)]
-        hard += [i + d for i in np.flatnonzero(np.diff(bridge)) for d in (0, 1)]
+        hard += [i + d for v in (bridge, tube) for i in np.flatnonzero(np.diff(v)) for d in (0, 1)]
         hard += [i + d for i in np.flatnonzero(np.abs(np.diff(tone)) > 0.12 * np.median(tone)) for d in (0, 1)]
         # A curve ends in the direction of its last two points: they lie so close together that the next tile's road, which begins there, goes on the same way.
         hard += [3, len(m) - 4]
@@ -141,7 +148,7 @@ def road_guides(road, s, hand_bridges, photo):
             if q["stretch"] == k + 1 and q["what"] == "concrete":
                 made[(m >= q["along"][0]) & (m <= q["along"][1])] = 1
         i = np.unique(np.r_[i, [j + d for j in np.flatnonzero(np.diff(made)) for d in (0, 1)]]).astype(int)
-        out.append({"rows": np.c_[rows[i], bridge[i], tone[i], made[i]], "rims": [road.at(k, m, v) for v in (-left, right)], "offs": (-left, right), "at": i, "metres": m, "gone": np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]})
+        out.append({"rows": np.c_[rows[i], bridge[i], tone[i], made[i]], "tube": tube[i], "rims": [road.at(k, m, v) for v in (-left, right)], "offs": (-left, right), "at": i, "metres": m, "gone": np.r_[0, np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]})
         print(f"  stretch {k + 1}: {len(i)} control points for {m[-1] - m[0]:.0f} m")
     # The strip beside the asphalt hides where the land goes down under it: as wide as one of the land's squares is across. Between two roads that lie close together both strips meet, half way up from the lower one to the higher.
     for k, g in enumerate(out):
@@ -520,6 +527,31 @@ def of_the_map(road, box, decks):
     return streets, shapes
 
 
+WATER = {"river": 8.0, "canal": 8.0, "stream": 1.6, "ditch": 0.8, "drain": 0.8}  # metres wide, where neither the map nor a reader says it
+
+
+def waters(road, box, seen, near=150.0):
+    """Water of the open map: lakes and rivers as areas, and those that it has only as a line as wide as the map says, or as the reader's outlines on them are. A reader sees thirty metres to each side; the water goes on."""
+    room, areas, lines = shapely.box(box[0] + 1, box[1] + 1, box[2] - 1, box[3] - 1), [], []
+    for e in json.loads((road.folder / "map.json").read_text())["elements"]:
+        t, p = e.get("tags", {}), e.get("points")
+        if e["type"] != "way" or not p or len(p) < 2:
+            continue
+        if (t.get("natural") == "water" or t.get("waterway") == "riverbank" or t.get("landuse") in ("basin", "reservoir")) and len(p) > 3 and np.hypot(*np.subtract(p[0], p[-1])) < 1:
+            areas.append(shapely.make_valid(shapely.Polygon(p)))
+        elif t.get("waterway") in WATER and t.get("tunnel", "no") == "no" and t.get("intermittent") != "yes":
+            lines.append((shapely.LineString(p), t))
+    whole, seen, wide = shapely.union_all(areas), shapely.union_all(seen), []
+    close = shapely.buffer(shapely.union_all([shapely.LineString(p["c"][::5]) for p in road.parts]), near)
+    for line, t in lines:
+        on = shapely.intersection(line, seen).length
+        w = seen.area / shapely.intersection(shapely.union_all([q for q, _ in lines]), seen).length if on > 5 else number(t.get("width")) or WATER[t["waterway"]]
+        rest = shapely.difference(shapely.intersection(line, close), whole)
+        if rest.length > 1:
+            wide.append(shapely.buffer(rest, min(w, 60.0) / 2, cap_style="flat", join_style="round"))
+    return shapely.intersection(shapely.union_all([whole, *wide]), room)
+
+
 def seen_from_afar(road, box, wind):
     """What the open map knows of high single things that one sees over the woods: wind turbines, as high as their tags say. They look into the `wind`, degrees clockwise from the north."""
     out = []
@@ -699,9 +731,17 @@ def prepare(way, name):
     data, told = {}, {"tile": name, "way": way.id, "zero": road.zero.tolist(), "sources": way.about.get("sources", []), "place": on_earth(way.about["crs"], way.zero + road.zero) | ({"utc_offset": way.about["utc_offset"]} if "utc_offset" in way.about else {})}
 
     photo = squares.Photo(way.about["photo"], way.store / "photo")
-    guides = road_guides(road, s, s["bridges"], photo)
+    guides = road_guides(road, s, s["bridges"], photo, s.get("tunnels", []))
     for k, g in enumerate(guides):
-        data[f"road_{k}"] = g["rows"]
+        data[f"road_{k}"], data[f"road_{k}_tube"] = g["rows"], g["tube"]
+    corner = np.array(box[:2])
+    grounds = [shapely.make_valid(shapely.Polygon([road.at(g["stretch"] - 1, *q)[:2] for q in g["outline"]])) for g in s["grounds"]]
+    water = waters(road, box, [p for p, g in zip(grounds, s["grounds"]) if g["what"] == "water"])
+    if s["bridges"]:
+        some = np.load(road.folder / "points.npz")
+        z, holes = below_decks(road, s, z, corner, np.stack([some["x"], some["y"], some["z"]], 1)[some["kind"] == 2].astype(float))
+    z, water = level_water(z, corner, water, holes if s["bridges"] else shapely.Polygon())
+    tubes, z = tunnels(road, s, guides, z, corner, told)
     told["roads"] = len(guides)
 
     strokes = painted(road, s, way.about.get("paint", {}))
@@ -721,7 +761,7 @@ def prepare(way, name):
         if "other_along" in w:
             w = w | {"other_along": [road.metre(k, q).tolist() for q in w["other_along"]]}
         for what, some in verge.broken(w, m, i):
-            told["walls"] += rail(road, k, w | {"what": what}, some, [road.metre(k, q["along"]) for q in s["bridges"] if q["stretch"] == k + 1])
+            told["walls"] += rail(road, k, w | {"what": what}, some, [road.metre(k, q["along"]) for q in s["bridges"] if q["stretch"] == k + 1], [t for t in tubes if t.k == k])
     for t in s["things"] + verge.closed(road, s, way.about.get("ends", {})):
         k = t["stretch"] - 1
         m = float(road.metre(k, t["at"][0]))
@@ -731,37 +771,21 @@ def prepare(way, name):
         i = int(np.clip(np.searchsorted(road.parts[k]["m"], m), 0, len(road.parts[k]["m"]) - 1))
         ahead = road.parts[k]["ahead"][i]
         turn = math.degrees(math.atan2(ahead[0], ahead[1])) + float(t.get("turn", 180.0))  # clockwise from the north
-        told["things"].append({"what": worded(t, way.about.get("worded", [])), "at": p.round(3).tolist(), "turn": round(turn % 360, 2), **{n: t[n] for n in ("size", "up_m", "high_m") if n in t}, "stretch": k + 1, "metre": m, "off": t["at"][1]})
-    told["bridges"], free, ends = [], [], []
-    for b in s["bridges"]:
-        k = b["stretch"] - 1
-        a, e = (float(v) for v in road.metre(k, b["along"]))
-        caps = b.get("caps", [1.0, 1.0])
-        told["bridges"].append({"stretch": k + 1, "from": a, "to": e, "along": np.interp([a, e], guides[k]["metres"], guides[k]["gone"]).round(2).tolist(), "caps": caps, "deep": b.get("deep_m", 1.2)})
-        st = s["stretches"][k]
-        for a_, e_, more, to in ((a + 0.05, e - 0.05, 12, free), (a - 4, e + 4, 0, ends)):
-            m = np.linspace(a_, e_, 12)
+        told["things"].append({"what": worded(t, way.about.get("worded", [])), "at": p.round(3).tolist(), "turn": round(turn % 360, 2), **{n: t[n] for n in ("size", "up_m", "high_m") if n in t}, "stretch": k + 1, "metre": m, "off": t["at"][1]}
+                              | next(({"in": True, "up_m": t.get("up_m", 0.0) + float(q.step(m, t["at"][1]))} for q in tubes if q.k == k and q.inside(m, t["at"][1])), {}))
+    bare = lambda q: nearest(z, np.array(box[:2]), np.asarray(q, float))
+    own_bridges(road, s, guides, bare, told)
+    free, ends = [], []
+    for b in told["bridges"]:
+        k, st = b["stretch"] - 1, s["stretches"][b["stretch"] - 1]
+        for a_, e_, more, to in ((b["from"] + 0.05, b["to"] - 0.05, 12, free), (b["from"] - 4, b["to"] + 4, 0, ends)):
+            m = np.linspace(a_, e_, max(12, round((e_ - a_) / 10)))
             to.append(shapely.Polygon(np.concatenate([road.at(k, m, stock.on(st["left"], m) - more)[:, :2], road.at(k, m, stock.on(st["right"], m) + more)[::-1, :2]])))
-    told["pillars"] = [q for b in s["bridges"] for q in under(road, s, b)] + s.get("pillars", [])
-    told["overs"] = []
-    for one in s.get("overs", []):
-        q = np.array(one["line"])
-        gone = np.r_[0, np.cumsum(np.hypot(*np.diff(q[:, :2], axis=0).T))]
-        at = np.linspace(0, gone[-1], max(3, math.ceil(gone[-1] / 6) + 1))
-        line = np.stack([np.interp(at, gone, q[:, k]) for k in range(3)], 1)
-        d = np.gradient(line[:, :2], axis=0)
-        d /= np.linalg.norm(d, axis=1)[:, None]
-        # Parapets stay safely inside the deck's ends and edges so their raycast never drops past the slab onto the ground below.
-        end = min(0.25, gone[-1] / 4)
-        rim_at = np.linspace(end, gone[-1] - end, len(at))
-        rim_line = np.stack([np.interp(rim_at, gone, q[:, k]) for k in range(3)], 1)
-        rd = np.gradient(rim_line[:, :2], axis=0)
-        rd /= np.linalg.norm(rd, axis=1)[:, None]
-        right = np.c_[rd[:, 1], -rd[:, 0], np.zeros(len(rd))] * max(one["wide"] / 2 - 0.25, 0.2)
-        told["overs"].append({"line": line.round(3).tolist(), "wide": one["wide"], "walls": one.get("walls", 3.0), "rims": [(rim_line - right).round(3).tolist(), (rim_line + right).round(3).tolist()],
-                              "piers": [[float(np.interp(a, at, line[:, k])) for k in range(3)] + [math.degrees(math.atan2(np.interp(a, at, d[:, 0]), np.interp(a, at, d[:, 1])))] for a in one["piers"]]})
+    bridges_over(road, s, bare, told)
+    decks = decks_of(road, s, told)
     told["things"] += seen_from_afar(road, box, float(way.about.get("wind_from", 250.0)))
-    streets, shapes = of_the_map(road, box, [shapely.Polygon(over.footprint(one, 1.0)) for one in s.get("overs", [])])
+    streets, shapes = of_the_map(road, box, [shapely.Polygon(over.footprint({"line": one["street"], "wide": one["wide"]}, 1.0)) for one in told["overs"]])
+    streets = [one for q in streets for one in tunnel.stays_out(q, tubes)]
     own_line = np.concatenate([p["c"][::2] for p in road.parts])
 
     # How far a place is from the asphalt.
@@ -791,14 +815,23 @@ def prepare(way, name):
         z, corner = z[skip[1] :, skip[0] :], corner + skip
     z = far.filled(way, z, corner + road.zero)
     land = ground_mesh(z, corner, near, lambda q: owner.of(q + road.zero) == me)
+    level = lambda q: between(z, corner, q)
+    tube_of = np.full(len(land["points"]), -1)
+    if tubes:
+        land, tube_of = tunnel.cut(land, [(t.outline(), tunnel.laid(t, t.over)) for t in tubes], level)
     for k, v in land.items():
         data["land_" + k] = v
     within = lambda of: shapely.contains_xy(shapely.union_all(of), land["points"][:, :2]) if of else np.zeros(len(land["points"]), bool)
     data["land_free"], data["land_under"] = within(free), within(ends)
     data["land_free"] |= within(beside_the_ends(road, told["bridges"], s["stretches"], land["points"], paved))
+    # Beside a tunnel and over it the ground is what was measured; another road that comes close there still has its own.
+    in_tubes = shapely.union_all([t.outline() for t in tubes])
+    data["land_free"] = np.where((tube_of >= 0) | within([shapely.difference(shapely.union_all([t.outline(tunnel.BESIDE) for t in tubes]), shapely.buffer(shapely.difference(paved, shapely.union_all([t.outline(3.0, 4.0) for t in tubes])), 8.0))] if tubes else []), 2.0, data["land_free"])
     print(f"  ground: {len(land['count'])} faces, {land['mine'].sum()} of them this tile's own")
-    beside = shapely.difference([shapely.make_valid(shapely.Polygon([road.at(g["stretch"] - 1, *q)[:2] for q in g["outline"]])) for g in s["grounds"]], paved) if s["grounds"] else []
-    told["grounds"] = [g["what"] for g in s["grounds"]]
+    # What passes below a bridge goes on below it.
+    laid = shapely.difference(paved, shapely.union_all([in_tubes, *(p for (p, _), _ in zip(decks, told["bridges"]))]))
+    beside = [shapely.difference(p, laid) for p in [water, *(tunnel.below(p, tubes) for p in grounds)]]
+    told["grounds"] = ["water", *(g["what"] for g in s["grounds"])]
     for i, (p, n, c) in enumerate(sheets(land, list(beside), [v for g in guides for v in g["verges"]])):
         data[f"ground_{i}"], data[f"ground_{i}_corners"], data[f"ground_{i}_count"] = p, n, c
 
@@ -817,7 +850,7 @@ def prepare(way, name):
 
     folder = road.folder / "build"
     folder.mkdir(exist_ok=True)
-    picture, there = colours(way, road, shapes, box, shapely.buffer(paved, 1.2), photo)
+    picture, there = colours(way, road, shapes, box, shapely.difference(shapely.buffer(paved, 1.2), in_tubes), photo)
     told["ground"] = {"box": box, "file": "ground.jpg"}
     told["pictures"] = str((way.file.parent / f"{way.id}.models" / "textures").resolve())  # photographs of surfaces, for looks.py
     look_down = lambda q: picture[np.clip(((box[3] - q[:, 1]) / DOT).astype(int), 0, len(picture) - 1), np.clip(((q[:, 0] - box[0]) / DOT).astype(int), 0, picture.shape[1] - 1)]
@@ -844,7 +877,7 @@ def prepare(way, name):
         all_trees = np.concatenate([all_trees, [[*q["at"][:2], q["high"], 0.22 * q["high"], 5.0] for q in said]])
 
     houses = json.loads((road.folder / "houses.json").read_text()) if (road.folder / "houses.json").is_file() else []
-    houses = [q for q in houses if a_house(q["ground"], [np.array(w["line"])[:, :2] for w in told["walls"] if "grown" not in w], paved)]
+    houses = [q for q in houses if a_house(q["ground"], [np.array(w["line"])[:, :2] for w in told["walls"] if "grown" not in w], shapely.difference(paved, in_tubes))]
     told["houses"] = [{"roofs": q["roofs"], "foot": float(np.min(np.array(q["ground"])[:, 2])), "kind": q["kind"], "colour": None} for q in houses]
     data["panels"] = fronts.dress(houses, own_line, way.about.get("houses", {}).get("uses"))
     for one, q in zip(told["houses"], houses):
@@ -862,8 +895,17 @@ def prepare(way, name):
     # The map draws a wood's edge in straight lines; the photo has the last word where a field is.
     plants, _, known = seen_from_above(all_trees, picture, there, box)
     all_trees = all_trees[~((all_trees[:, 4] == -1) & known & (plants < 0.35))]
+    for t in tubes:  # on a bare lid nothing grows
+        all_trees = all_trees[~shapely.contains_xy(shapely.union_all(t.before), all_trees[:, :2])]
+        on = shapely.contains_xy(t.outline(0.5), all_trees[:, :2])
+        on[on] = ~tunnel.laid(t, t.over)(all_trees[on, :2])[1]
+        all_trees = all_trees[~on]
+    under_them = under_decks(all_trees, decks, bare)
+    all_trees = all_trees[~under_them]
+    if not water.is_empty:
+        all_trees = all_trees[~shapely.contains_xy(water, all_trees[:, :2])]
     data["trees"] = all_trees
-    print(f"  trees: {len(all_trees)}, {(all_trees[:, 4] == -1).sum()} of them beyond the laser's reach by the map's woods, {(all_trees[:, 4] == BUSH).sum()} bushes")
+    print(f"  trees: {len(all_trees)}, {(all_trees[:, 4] == -1).sum()} of them beyond the laser's reach by the map's woods, {(all_trees[:, 4] == BUSH).sum()} bushes; {under_them.sum()} left out that would grow through a bridge")
     data["trees_kind"], told["trees_of"] = kinds_of_trees(all_trees, picture, there, box, grow)
     Image.fromarray(floor_of_woods(picture, all_trees, box)).save(folder / "ground.jpg", quality=88)
     for i, q in enumerate(reversed(said), 1):
@@ -882,16 +924,22 @@ def prepare(way, name):
     return folder
 
 
-def rail(road, k, w, m, bridges):
+def rail(road, k, w, m, bridges, tubes=()):
     """A wall or rail as it is laid: at an end that goes down into the ground (`ends`, "down") it sinks over its last `down_m` metres, and what of it runs over a bridge of the road is a piece of its own."""
     a, b = m[0], m[-1]
     down, deep = float(w.get("down_m", 12.0)), float(w.get("high_m", 0.75))
     ends = [e if abs(q[0] - v) < 0.5 else "on" for e, q, v in zip(w.get("ends", ["on", "on"]), (w["line"][0], w["line"][-1]), (a, b))]  # an end that lies in the next tile is none here
     sunk = lambda x: -deep * max(max(0.0, 1 - (x - a) / down) if ends[0] == "down" else 0.0, max(0.0, 1 - (b - x) / down) if ends[1] == "down" else 0.0)
     cuts = [(max(a, p), min(b, q)) for p, q in bridges if min(b, q) - max(a, p) > 4] if w["what"].startswith("guard_rail") else []
-    more = [v for e, v in zip(ends, (a + down, b - down)) if e == "down" and a < v < b] + [v for c in cuts for v in c]
+    # What stands in a tunnel is a piece of its own too: it asks the road there and not the hill.
+    fine = np.arange(a, b, 0.5)
+    here = np.zeros(len(fine), bool)
+    for t in tubes:
+        here |= t.inside(fine, stock.on(w["line"], fine), 0.6)  # and a step before its mouth, whose wall it would climb
+    mouths = (fine[np.flatnonzero(np.diff(here.astype(int)))] + 0.25).tolist()
+    more = [v for e, v in zip(ends, (a + down, b - down)) if e == "down" and a < v < b] + [v for c in cuts for v in c] + mouths
     m = np.unique(np.r_[m, more])
-    at = [a, *sorted({float(v) for c in cuts for v in c if a < v < b}), b]
+    at = [a, *sorted({float(v) for v in [*(v for c in cuts for v in c), *mouths] if a < v < b}), b]
     out = []
     for p, q in zip(at, at[1:]):
         x = np.unique(np.r_[p, m[(m > p) & (m < q)], q])  # cut where the bridge begins, not at the last whole step before it
@@ -900,12 +948,17 @@ def rail(road, k, w, m, bridges):
             one["lift"] = [round(sunk(v), 3) for v in x]
         if any(c[0] - 0.01 <= p and q <= c[1] + 0.01 for c in cuts):
             one["on"] = "bridge"
+        if len(fine) and here[np.abs(fine - (p + q) / 2).argmin()]:
+            one["in"] = True
+            lift = np.max([t.step(x, stock.on(w["line"], x)) for t in tubes], 0)
+            one["lift"] = (np.array(one.get("lift", 0.0)) + lift).round(3).tolist()
         out.append(one)
     return out
 
 
 def under(road, s, bridge, each=32.0):
-    """What a long bridge of the road stands on, where nobody has said it: a pillar every `each` metres or so, and none on the asphalt of what goes through below. `piers` of its entry says it: a pillar at each of these metres and nowhere else. [east, north, height of the deck, turn, width]"""
+    """Where a long bridge of the road stands, where nobody has said it: every `each` metres or so, and not on the asphalt of what goes through below. `piers` of its entry says it: at each of these metres and nowhere else.
+    [(metre, [east, north, height of the deck], turn, width of the asphalt)]"""
     k = bridge["stretch"] - 1
     a, b = (float(v) for v in road.metre(k, bridge["along"]))
     said = bridge.get("piers")
@@ -913,14 +966,290 @@ def under(road, s, bridge, each=32.0):
         return []
     paved, st, out = verge.pavings(road, s), s["stretches"][k], []
     for m in np.linspace(a, b, round((b - a) / each) + 1)[1:-1] if said is None else road.metre(k, said):
-        for m in m + (np.array([0, 4, -4, 8, -8, 12, -12]) if said is None else np.zeros(1)):
+        for m in m + (np.array([0, 4, -4, 8, -8, 12, -12, 16, -16]) if said is None else np.zeros(1)):
             l, r = (float(stock.on(st[side], np.array([m]))[0]) for side in ("left", "right"))
             wide = np.linspace(l - 1, r + 1, 9)
             if said is not None or not verge.elsewhere(paved, k, np.full(9, m), road.at(k, np.full(9, m), wide)[:, :2]).any():
                 c, d = road.at(k, m, (l + r) / 2), road.at(k, m + 1, (l + r) / 2)[:2] - road.at(k, m - 1, (l + r) / 2)[:2]
-                out.append([*c.round(3).tolist(), math.degrees(math.atan2(d[0], d[1])), round(r - l, 2)])
+                out.append((float(m), c.round(3).tolist(), math.degrees(math.atan2(d[0], d[1])), round(r - l, 2)))
                 break
     return out
+
+
+def nearest_to(z, corner):
+    """The ground at places, as `nearest` has it."""
+    return lambda q: nearest(z, corner, np.asarray(q, float))
+
+
+def between(z, corner, q):
+    """The ground at places, between the four metres round each."""
+    q = np.clip(np.asarray(q, float) - corner, 0, np.array(z.shape[::-1]) - 1.001)
+    i, t = np.floor(q).astype(int), q - np.floor(q)
+    row = lambda j: z[j, i[:, 0]] * (1 - t[:, 0]) + z[j, i[:, 0] + 1] * t[:, 0]
+    return row(i[:, 1]) * (1 - t[:, 1]) + row(i[:, 1] + 1) * t[:, 1]
+
+
+def tunnels(road, s, guides, z, corner, told, points=None):
+    """The road's tunnels: what each is made of and where it lies. What the survey took for a bridge or a building on one of them is ground from here on. `points`: the laser's, if they are not to be read from the road's folder. -> [`tunnel.Tube`], the heights."""
+    told["tunnels"], out = [], []
+    for t in s.get("tunnels", []):
+        k, part = t["stretch"] - 1, road.parts[t["stretch"] - 1]
+        said = [float(v) for v in road.metre(k, t["along"])]
+        a, b = max(said[0], part["from"]), min(said[1], part["to"])
+        if b - a < 3:
+            continue
+        st = s["stretches"][k]
+        rims = lambda m, st=st: (stock.on(st["left"], m), stock.on(st["right"], m))
+        m = np.linspace(a, b, 20)
+        wide = float(np.median(rims(m)[1] - rims(m)[0]))
+        if points is None:
+            some = np.load(road.folder / "points.npz")
+            points = {n: some[n] for n in ("x", "y", "z", "kind")}
+        # Once with a lid as they mostly are, to find what lies on it, and then as it fits below that.
+        tube = tunnel.Tube(road, k, a, b, rims, tunnel.made(t, wide, b - a))
+        lifted = tunnel.built_over(points, tube)
+        j, i = np.nonzero(raster_near(tube.outline(tunnel.BESIDE), z, corner))
+        q = np.c_[i, j] + corner
+        up = lifted(q)
+        ok = np.isfinite(up)
+        z = z.copy()
+        z[j[ok], i[ok]] = np.maximum(z[j[ok], i[ok]], up[ok])
+        ground = nearest_to(z, corner)
+        least, most = tunnel.cover(road, k, a, b, rims, ground)
+        tube.how = how = tunnel.made(t, wide, b - a, least)
+        ends = [v > part["from"] + 1 if i == 0 else v < part["to"] - 1 for i, v in enumerate((a, b))]
+        out.append(tube)
+        out[-1].over = lambda q, z=z: between(z, corner, q)  # what lies over it, before the ways to its mouths are cleared
+        z, tube.before = tunnel.before(tube, z, corner, ends)
+        told["tunnels"].append({"stretch": k + 1, "from": a, "to": b, "along": np.interp([a, b], guides[k]["metres"], guides[k]["gone"]).round(2).tolist(), "mouths": tunnel.mouths(tube, ground, ends), **how})
+        print(f"  the road's tunnel, metre {a:.0f} to {b:.0f}: {how['shape']}, {how['high']:.1f} m high, " + (f"{least:.1f} to {most:.1f} m from the road up to what lies over it" if least else "nothing lies over it"))
+    return out, z
+
+
+def below_decks(road, s, z, corner, seen, beside=1.0, together=12.0):
+    """Below the road's own bridges nobody saw the ground, and many a survey fills the hole from bank to bank, up to the road. There it goes on as it lies on one side of the bridge and on the other, along the way that what goes through takes, however
+    askew; at both ends a bank rises to the road. It only ever gets lower. Decks side by side count as one. `seen`: the laser's points on the ground; some surveys call the deck itself so. -> the heights, and the shape of all such decks."""
+    from scipy.ndimage import gaussian_filter1d
+    from scipy.spatial import cKDTree
+
+    decks = []
+    for b in s["bridges"]:
+        k, st = b["stretch"] - 1, s["stretches"][b["stretch"] - 1]
+        a, e = (float(v) for v in road.metre(k, b["along"]))
+        m, caps = np.linspace(a, e, max(6, round(e - a) // 3)), b.get("caps", [1.0, 1.0])
+        l, r = stock.on(st["left"], m) - caps[0], stock.on(st["right"], m) + caps[1]
+        decks.append((k, a, e, shapely.make_valid(shapely.Polygon(np.concatenate([road.at(k, m, l)[:, :2], road.at(k, m, r)[::-1, :2]])))))
+    out, holes = z.copy(), []
+    for one in shapely.get_parts(shapely.buffer(shapely.union_all([d[3] for d in decks]), together / 2, join_style="mitre")):
+        k, a, e, _ = max((d for d in decks if d[3].intersects(one)), key=lambda d: d[2] - d[1])
+        hole = shapely.union_all([d[3] for d in decks if d[3].intersects(one)])
+        hole = shapely.make_valid(shapely.buffer(shapely.buffer(hole, together / 2, join_style="mitre"), -together / 2, join_style="mitre"))
+        holes.append(hole)
+        j, i = np.nonzero(raster_near(shapely.buffer(hole, 2.5), z, corner))  # the survey's deck is a little wider than ours
+        m, off = road.of(k, np.c_[i, j] + corner)
+        ok = shapely.contains_xy(shapely.buffer(hole, 0.5), np.c_[i, j] + corner) | ((m > a) & (m < e))
+        i, j, m, off = i[ok], j[ok], m[ok], off[ok]
+        q = np.c_[i, j] + corner
+        if len(q) < 9 or e - a < 3:
+            continue
+        lo, hi = float(off.min()) - beside, float(off.max()) + beside
+        t = np.arange(a - 40, e + 40.5, 1.0)
+        top = lambda v: road.at(k, np.clip(v, a, e), 0.0)[..., 2]
+        side = lambda x: gaussian_filter1d(np.min([nearest(z, corner, road.at(k, t, x + d)[:, :2]) for d in (-1.0, 0.0, 1.0)], 0), 1.0) - top(t)
+        left, right = side(lo), side(hi)
+        if not np.isfinite(left + right).all():
+            continue  # beyond what was surveyed
+        # How much further along it leaves than it comes in: where both sides look most alike.
+        far = int(min(1.3 * (hi - lo), 0.8 * (e - a) + 20, 60))
+        inner = (t >= a - 5) & (t <= e + 5)
+        miss = {d: np.mean(np.abs(left[inner] - np.interp(t[inner] + d, t, right)) + np.abs(np.interp(t[inner] - d, t, left) - right[inner])) + 0.004 * abs(d) for d in range(-far, far + 1)}
+        d = min(miss, key=miss.get)
+        u = np.clip((off - lo) / (hi - lo), 0, 1)
+        low = (1 - u) * np.interp(m - u * d, t, left) + u * np.interp(m + (1 - u) * d, t, right)
+        # The bank at its ends comes down from below the deck.
+        steep = max(1.0, -float(low.min()) / max(0.2 * (e - a), 1.0))
+        into = np.zeros(len(q))
+        for k_, a_, e_, shape in decks:
+            if shape.intersects(one):
+                m_ = road.of(k_, q)[0]
+                into = np.maximum(into, np.minimum(m_ - a_, e_ - m_))
+        low = np.maximum(low, -1.0 - steep * into)
+        near = seen[((seen[:, :2] > q.min(0) - 2) & (seen[:, :2] < q.max(0) + 2)).all(1)]
+        near = near[near[:, 2] < top(road.of(k, near[:, :2])[0]) - 1.2] if len(near) else near
+        blind = cKDTree(near[:, :2]).query(q, distance_upper_bound=1.0)[0] > 1.0 if len(near) else np.ones(len(q), bool)
+        new = top(m) + low
+        blind |= z[j, i] > top(m) - 1.2  # that is the deck
+        out[j[blind], i[blind]] = np.minimum(z[j[blind], i[blind]], new[blind])
+    return out, shapely.union_all(holes)
+
+
+def level_water(z, corner, water, decks, pipe=1.5):
+    """Water lies level from bank to bank: where it is, the ground is as low as the lowest of it some metres round. What the map draws of it over a bank's foot goes below the bank. Where it would have to go through a bank and nothing bridges it, it is
+    in a pipe, and there is no water to be seen. `decks`: the shape of the bridges. -> the heights, the water."""
+    from scipy.ndimage import gaussian_filter, grey_erosion
+
+    out, gone = z.copy(), []
+    for one in shapely.get_parts(water):
+        reach = int(np.clip(2.6 * one.area / max(one.length, 1), 4, 20))
+        a, b, c, d = one.bounds
+        x0, y0 = (max(int(v) - 2 * reach, 0) for v in (a - corner[0], b - corner[1]))
+        x1, y1 = min(int(c - corner[0]) + 2 * reach, z.shape[1]), min(int(d - corner[1]) + 2 * reach, z.shape[0])
+        if x1 - x0 < 3 or y1 - y0 < 3:
+            continue
+        at = corner + (x0, y0)
+        part, on = z[y0:y1, x0:x1], raster_near(shapely.buffer(one, 1.2), z[y0:y1, x0:x1], at) & np.isfinite(z[y0:y1, x0:x1])
+        if not on.any():
+            continue  # with a metre round it, so that no edge of the water climbs its bank
+        even = lambda v, wide: gaussian_filter(np.where(on, v, 0.0), wide) / np.maximum(gaussian_filter(on.astype(float), wide), 1e-6)
+        low = np.minimum(part, even(grey_erosion(np.where(on, part, 1e6), size=(2 * reach + 1,) * 2, mode="nearest"), reach / 2))
+        hidden = on & (even((part - low > pipe).astype(float), 2.0) > 0.7) & ~raster_near(shapely.buffer(decks, 4.0), part, at)
+        out[y0:y1, x0:x1] = np.where(on & ~hidden, np.minimum(low, out[y0:y1, x0:x1]), out[y0:y1, x0:x1])
+        j, i = np.nonzero(hidden)
+        gone.append(shapely.union_all(shapely.box(i + at[0] - 1, j + at[1] - 1, i + at[0] + 1, j + at[1] + 1)))
+    return out, shapely.difference(water, shapely.union_all(gone))
+
+
+def raster_near(shape, z, corner):
+    """Which metres of the heights lie in a shape."""
+    on = np.zeros(z.shape, bool)
+    if shape.is_empty:
+        return on
+    a, b, c, d = shape.bounds
+    x, y = np.arange(max(0, int(a - corner[0])), min(z.shape[1], int(c - corner[0]) + 2)), np.arange(max(0, int(b - corner[1])), min(z.shape[0], int(d - corner[1]) + 2))
+    if len(x) and len(y):
+        g = np.stack(np.meshgrid(x + corner[0], y + corner[1]), -1)
+        on[y[0] : y[-1] + 1, x[0] : x[-1] + 1] = shapely.contains_xy(shape, g.reshape(-1, 2)).reshape(g.shape[:2])
+    return on
+
+
+def own_bridges(road, s, guides, bare, told):
+    """The road's own bridges: what each is made of, what it stands on, and the walls beside the road where the bank falls away at its ends."""
+    told["bridges"], told["pillars"], told["blocks"] = [], [], []
+    seen = [q for q in s.get("pillars", [])]  # somebody saw these from below, on the road that goes through
+    for b in s["bridges"]:
+        k, st = b["stretch"] - 1, s["stretches"][b["stretch"] - 1]
+        a, e = (float(v) for v in road.metre(k, b["along"]))
+        caps = b.get("caps", [1.0, 1.0])
+        m = np.linspace(a, e, max(5, round((e - a) / 4)))
+        left, right = stock.on(st["left"], m), stock.on(st["right"], m)
+        top = road.at(k, m, (left + right) / 2)
+        # Some surveys go on over a small bridge as if it were ground; what lies below it shows beside its rims.
+        gap = float(np.percentile(top[:, 2] - np.min([bare(road.at(k, m, v)[:, :2]) for v in ((left + right) / 2, left - caps[0] - 2, right + caps[1] + 2)], 0), 80))
+        line, wide = top[:, :2], float(np.median(right - left)) + sum(caps)
+        here = [q for q in seen if np.hypot(*(line - q[:2]).T).min() < wide / 2 + 2 and abs(q[2] - top[np.hypot(*(line - q[:2]).T).argmin(), 2]) < 2]
+        stands = [q for q in under(road, s, b) if not any(np.hypot(q[1][0] - h[0], q[1][1] - h[1]) < 14 for h in here)]
+        at = [q[0] - a for q in stands] + [float(road.of(k, np.array([h[:2]]))[0][0]) - a for h in here]
+        # Of the roads below it the highest has the least room.
+        less = [gap]
+        for j, o in enumerate(road.parts):
+            i, n = o["tree"].query(top[:, :2])
+            on = (i < 6) & (top[:, 2] - o["up"][n] > 3)
+            less += (top[on, 2] - o["up"][n[on]]).tolist()
+        deck = spans.made(b, wide, e - a, at, min(less), gap)
+        side = (caps[1] - caps[0]) / 2
+        for q in stands:
+            t = math.radians(q[2])
+            p = [q[1][0] + side * math.cos(t), q[1][1] - side * math.sin(t), q[1][2]]
+            told["pillars"] += spans.posts(p, q[2], q[3] + sum(caps), deck, b, q[1][2] - float(bare(np.array([p[:2]]))[0]))
+        for h in here:
+            told["pillars"] += spans.posts(h[:3], h[3], wide, deck, b, h[2] - float(bare(np.array([h[:2]]))[0]))
+        told["bridges"].append({"stretch": k + 1, "from": a, "to": e, "along": np.interp([a, e], guides[k]["metres"], guides[k]["gone"]).round(2).tolist(), "caps": caps, "gap": round(gap, 1), **deck})
+        for end, way in ((a, -1), (e, 1)):
+            v = end + way * np.arange(0, 16.1, 1.0)
+            v = v[(v >= road.parts[k]["m"][0]) & (v <= road.parts[k]["m"][-1])]
+            rims = [(stock.on(st["left"], v), -1, caps[0]), (stock.on(st["right"], v), 1, caps[1])]
+            falls = [road.at(k, v, r)[:, 2] - bare(road.at(k, v, r + s_ * (c + 0.7))[:, :2]) > 1.2 for r, s_, c in rims]
+            n = max((int(np.argmin(f)) if not f.all() else len(f)) for f in falls)
+            if n >= 2 and gap > 2:
+                w = v[: n + 1]
+                told["blocks"].append({"line": road.at(k, w, 0.0).round(3).tolist(), "stretch": k + 1, "along": np.interp(sorted([w[0], w[-1]]), guides[k]["metres"], guides[k]["gone"]).round(2).tolist(), "caps": caps, "deep": round(gap + 2, 1)})
+    if told["bridges"]:
+        print("  the road's bridges: " + "; ".join(f"metre {b['from']:.0f} to {b['to']:.0f} {b['deck']} {b['deep']:.1f} m deep, {b['gap']:.0f} m over the ground" for b in told["bridges"]))
+
+
+def bridges_over(road, s, bare, told):
+    """Bridges over the road: the deck between its walls, what it stands on in between, and at both ends the solid piece over which its street comes from the bank."""
+    told["overs"] = []
+    for one in s.get("overs", []):
+        q = np.array(one["line"])
+        found, cut, solid = np.array(one.get("found", q)), one.get("cut", False), []
+        piers = list(one["piers"])
+        for end in (0, -1):
+            tail = found if end == -1 else found[::-1]
+            back = tail[::-1]
+            d = tail[-1, :2] - tail[0, :2]
+            more = tail[((tail[:, :2] - q[end, :2]) @ d) > 0.5]
+            made = spans.bank(q, one["wide"], bare, end, more=np.concatenate([q[end][None], more]) if len(more) else ())
+            if made is False and cut and len(more):  # behind the wall that was named it is still open: a pillar stands there, and the deck goes on
+                gone = float(np.hypot(*np.diff(more[:, :2], axis=0).T).sum() + np.hypot(*(more[0, :2] - q[end, :2]))) if end == 0 else 0.0
+                piers = [v + gone for v in piers] + [gone] if end == 0 else piers + [float(spans.along(q)[-1])]
+                q = np.concatenate([more[::-1], q]) if end == 0 else np.concatenate([q, more])
+                made = spans.bank(q, one["wide"], bare, end)
+            solid.append(made if made is not None and made is not False else None)
+        gone = spans.along(q)
+        at = np.linspace(0, gone[-1], max(3, math.ceil(gone[-1] / 6) + 1))
+        line = np.stack([np.interp(at, gone, q[:, k]) for k in range(3)], 1)
+        d = np.gradient(line[:, :2], axis=0)
+        d /= np.linalg.norm(d, axis=1)[:, None]
+        heading = lambda v: math.degrees(math.atan2(np.interp(v, at, d[:, 0]), np.interp(v, at, d[:, 1])))
+        lanes, rows = [], []
+        for k, part in enumerate(road.parts):
+            i, m = part["tree"].query(line[:, :2])
+            if i.min() < 12:
+                n = int(m[i.argmin()])
+                lanes.append((float(i.min()), math.degrees(math.atan2(*part["ahead"][n])), float(np.interp(0, [0], [line[i.argmin(), 2] - part["up"][n]]))))
+        below, free = (min(lanes)[1], min(v[2] for v in lanes)) if lanes else (heading(gone[-1] / 2) + 90, None)
+        deck = spans.made(one, one["wide"], gone[-1], piers, free, free)
+        skew = spans.skewed(heading(gone[-1] / 2), below)
+        for v in piers:
+            p = [float(np.interp(v, at, line[:, k])) for k in range(3)]
+            rows += spans.posts(p, heading(v), one["wide"], deck, one, p[2] - float(bare(np.array([p[:2]]))[0]), below)
+        blocks = [np.asarray(v) for v in solid if v is not None]
+        # Its street runs over all of it and lies down on the ground behind.
+        street = line
+        for end, v in zip((0, -1), solid):
+            tail = street if end == -1 else street[::-1]
+            tail = spans.goes_on(np.concatenate([tail, v[1:]]) if v is not None else tail, bare)
+            street = tail if end == -1 else tail[::-1]
+        # Railings stay a hand's breadth inside its rims, so that they never drop past the slab onto the ground below.
+        rail = np.concatenate([*([solid[0][:0:-1]] if solid[0] is not None else []), line, *([solid[1][1:]] if solid[1] is not None else [])])
+        far = spans.along(rail)
+        half = max(one["wide"] / 2 - 0.25, 0.2)
+        rims = []
+        for side in (-1, 1):
+            shift = side * half * skew
+            v = np.linspace(max(0.25, 0.25 + shift if solid[0] is None else 0.25), min(far[-1] - 0.25, far[-1] - 0.25 + shift if solid[1] is None else far[-1] - 0.25), max(3, math.ceil(far[-1] / 4)))
+            c = np.stack([np.interp(v, far, rail[:, k]) for k in range(3)], 1)
+            t = np.gradient(c[:, :2], axis=0)
+            t /= np.linalg.norm(t, axis=1)[:, None]
+            rims.append((c + side * half * np.c_[t[:, 1], -t[:, 0], np.zeros(len(t))]).round(3).tolist())
+        told["overs"].append({"line": line.round(3).tolist(), "street": street.round(3).tolist(), "wide": one["wide"], "walls": one.get("walls", 3.0), "rims": rims, "posts": rows, "skew": round(skew, 3), "free": free, **deck,
+                              "blocks": [{"line": v.round(3).tolist(), "deep": round(float((v[:, 2] - bare(v[:, :2])).max()) + 2, 1)} for v in blocks]})
+
+
+def decks_of(road, s, told):
+    """Every deck as [(outline, a place in its middle every few metres with the height of its underside)]: nothing that is higher grows there."""
+    out = []
+    for b in told["bridges"]:
+        k, st = b["stretch"] - 1, s["stretches"][b["stretch"] - 1]
+        m = np.linspace(b["from"], b["to"], max(4, round((b["to"] - b["from"]) / 6)))
+        l, r = stock.on(st["left"], m) - b["caps"][0], stock.on(st["right"], m) + b["caps"][1]
+        c = road.at(k, m, (l + r) / 2)
+        out.append((shapely.make_valid(shapely.Polygon(np.concatenate([road.at(k, m, l)[:, :2], road.at(k, m, r)[::-1, :2]]))), c - [0, 0, b["deep"]]))
+    for one in told["overs"]:
+        out.append((shapely.make_valid(shapely.Polygon(over.footprint({"line": one["street"], "wide": one["wide"]}))), np.array(one["line"]) - [0, 0, one["deep"]]))
+    return out
+
+
+def under_decks(trees, decks, bare, room=1.0):
+    """Which trees would grow through a deck: rows of [east, north, height, crown]."""
+    bad = np.zeros(len(trees), bool)
+    for shape, line in decks:
+        near = np.flatnonzero(shapely.distance(shape, shapely.points(trees[:, :2])) < np.minimum(trees[:, 3], 3.0))
+        if len(near):
+            low = line[cKDTree(line[:, :2]).query(trees[near, :2])[1], 2]
+            bad[near] |= bare(trees[near, :2]) + trees[near, 2] > low - room
+    return bad
 
 
 def worded(thing, kinds):

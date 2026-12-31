@@ -12,29 +12,44 @@ from scipy.ndimage import convolve, gaussian_filter1d, maximum_filter, median_fi
 from scipy.spatial import cKDTree
 
 import along
+import crossings
 import over
 import seam
+import spans
 import strokes
+import tunnel
 
 # Every kind of entry: what it must have, and what it may have besides `stretch` and `why`.
 KINDS = {"rim": ("side line", ""), "wall": ("what line", "faces high_m as_said ends down_m other other_along piece_m gaps"), "thing": ("what at", "turn size high_m up_m clear_m span beam_m words"), "row": ("what right", "at_m along each_m on behind skip turn size high_m up_m clear_m"),
-         "ground": ("what outline", ""), "paint": ("line", "wide dash first colour"), "arrow": ("at", "ahead turn long_m"), "pavement": ("what along", ""), "no": ("what along", "off"), "trees": ("what outline", "high_m each_m skew turn"), "bridge": ("along", "caps under deep_m piers"),
-         "over": ("at opening", "piers"), "middle": ("line", "smooth"), "say": ("", "")}
+         "ground": ("what outline", ""), "paint": ("line", "wide dash first colour"), "arrow": ("at", "ahead turn long_m"), "pavement": ("what along", ""), "no": ("what along", "off"), "trees": ("what outline", "high_m each_m skew turn"), "bridge": ("along", "caps under piers " + spans.KEYS),
+         "over": ("at opening", "piers top_m wide_m turn " + spans.KEYS), "middle": ("line", "smooth"), "tunnel": ("along", "under " + tunnel.KEYS), "nothing": ("along why", ""), "say": ("", "")}
 
 
 def hand_file(way, name):
     return way.file.parent / f"{way.id}.tiles" / f"{name}.toml"
 
 
-def read(way, road, name):
-    """The reader's file, looked through: what is wrong in it is said with the place where it stands."""
-    file = hand_file(way, name)
-    pieces = sorted(file.parent.glob(f"{name}.*.toml"))
-    if not file.is_file() and not pieces:  # where somebody has read a piece already, the programs' proposal would build everything a second time
+def itself_file(way, name):
+    """The bridges and tunnels that `crossings` wrote down by itself."""
+    return hand_file(way, f"{name}.crossings")
+
+
+def pieces(way, name):
+    """The files of those who read a part of the tile each."""
+    return sorted(set(hand_file(way, name).parent.glob(f"{name}.*.toml")) - {itself_file(way, name)})
+
+
+def read(way, road, name, itself=True):
+    """The reader's file, looked through: what is wrong in it is said with the place where it stands. `itself`: with what `crossings` wrote down where the reader says nothing."""
+    file, more = hand_file(way, name), pieces(way, name)
+    if not file.is_file() and not more:  # where somebody has read a piece already, the programs' proposal would build everything a second time
         draft(way, road, name, file)
     t, came = {}, {}
-    for f in [*([file] if file.is_file() else []), *pieces]:  # one file a tile, or one more for each of several readers
+    auto = [f for f in [itself_file(way, name)] if itself and f.is_file()]
+    mine = set()
+    for f in [*([file] if file.is_file() else []), *more, *auto]:  # one file a tile, or one more for each of several readers
         for what, rows in tomllib.loads(f.read_text()).items():
+            mine |= {id(q) for q in rows} if f in auto else set()
             t[what] = t.get(what, []) + rows if isinstance(rows, list) else rows
             came[what] = came.get(what, []) + [f"{f.name}, [[{what}]] number {i}" for i in range(1, len(rows) + 1)] if isinstance(rows, list) else []
     bad = [f"[[{k}]] is no word of this file: {', '.join(sorted(KINDS))}" for k in t if k not in KINDS]
@@ -67,6 +82,11 @@ def read(way, road, name):
             bad.append(f"{at}: `on = \"{q['on']}\"`: no [[wall]] of this stretch has a name that begins so, and nothing would stand")
     if bad:
         raise SystemExit(f"{file.parent}:\n  " + "\n  ".join(bad))
+    if mine:
+        part = lambda own: {what: [q for q in t.get(what, []) if (id(q) in mine) == own] for what in ("bridge", "over", "tunnel", "nothing")}
+        hand = part(False)
+        for what, rows in crossings.unsaid(part(True), hand, lambda some: crossings.entries(road, some)).items():
+            t[what] = hand[what] + rows
     return t
 
 
@@ -237,8 +257,8 @@ def trees(road, points, here, keep_off, least=2.6):
 
 
 # --- all together ------------------------------------------------------------------------------------------------------
-def unread(road, bridges, only=None):
-    """The road's own bridges that the open map knows and nobody has written down: without them the ground is drawn up to the deck, over whatever goes through below."""
+def unread(road, bridges, only=None, what="bridge"):
+    """The road's own bridges, or its tunnels, that the open map knows and nobody has written down: without them the ground is drawn up to the deck, over whatever goes through below, or lies on the road."""
     out = []
     for k, (a, b) in enumerate(road.tile["road"]):
         said = [road.metre(k, q["along"]) for q in bridges if q["stretch"] == k + 1]
@@ -246,10 +266,10 @@ def unread(road, bridges, only=None):
             p, q = road.metre(k, [e["from"], e["to"]])
             if only and (only[0] != k or q < road.metre(k, only[1]) or p > road.metre(k, only[2])):
                 continue  # another reader's
-            if e["what"] == "bridge" and not e["small"] and road.parts[k]["from"] < p < q < road.parts[k]["to"] and not any(p < d and q > c for c, d in said):
+            if e["what"] == what and not e["small"] and road.parts[k]["from"] < p < q < road.parts[k]["to"] and not any(p < d and q > c for c, d in said):
                 out.append({"stretch": k + 1, "along": [e["from"], e["to"]], "why": "the open map; nobody looked"})
     if out:
-        print(f"the road's own bridges as the open map has them; look where each begins and ends, and write [[bridge]] ({len(out)}):", *(f"  stretch {q['stretch']}, metres {q['along'][0]:.0f} to {q['along'][1]:.0f}" for q in out), sep="\n")
+        print(f"the road's own {what}s as the open map has them; look where each begins and ends, and write [[{what}]] ({len(out)}):", *(f"  stretch {q['stretch']}, metres {q['along'][0]:.0f} to {q['along'][1]:.0f}" for q in out), sep="\n")
     return out
 
 
@@ -268,6 +288,15 @@ def bare(road, k, paint, lo, hi, least=4.0, most=120.0):
     return sorted(out)
 
 
+def crosses(road, one, k, a, b):
+    """Does the middle of a deck go over stretch `k` between two of its metres?"""
+    q = np.array(one["line"], float)[:, :2]
+    s = np.linspace(0, len(q) - 1, 4 * len(q))
+    m, off = road.of(k, np.stack([np.interp(s, np.arange(len(q)), q[:, i]) for i in (0, 1)], 1))
+    i = np.abs(off).argmin()
+    return bool(abs(off[i]) < 3 and a <= m[i] <= b)
+
+
 def make(way, name, only=None):
     """`only`: stretch, from, to: of which metres it says more, for the reader of a piece."""
     road = along.Road(way, name)
@@ -277,6 +306,9 @@ def make(way, name, only=None):
     photo = squares.Photo(way.about["photo"], way.store / "photo")
     lines = np.genfromtxt(road.folder / "lines.csv", delimiter=",", names=True)
     out = {"stretches": [], "walls": [], "things": [], "grounds": [], "trees": [], "bridges": []}
+    points = np.load(road.folder / "points.npz")
+    points = {k: points[k] for k in ("x", "y", "z", "kind")}
+    tunnels = out["tunnels"] = hand.get("tunnel", []) + [q | ({n: lid[n] for n in ("along", "turn")} if (lid := tunnel.seen(road, q["stretch"] - 1, *road.metre(q["stretch"] - 1, q["along"]), points)) else {}) for q in unread(road, hand.get("tunnel", []), only, "tunnel")]
     seams = json.loads(way.seams_file.read_text())
     others = said_at_cuts(way, road, hand.get("rim", []), [[m for m, _ in road.cuts(k, seams)] for k in range(len(road.parts))])
     for k, part in enumerate(road.parts):
@@ -294,6 +326,9 @@ def make(way, name, only=None):
                 if x < 0 or b - a < 22:
                     p = min((p for p in paint if p["kind"] == "whole"), key=lambda p: abs(float(on(p["line"], (a + b) / 2)) - x) + 100 * (not any(abs(v - a) < 0.01 for _, v in p["strokes"])))
                     p["strokes"] = sorted([*p["strokes"], [a, b]])
+        for t in tunnels:
+            if t["stretch"] == k + 1:
+                paint = tunnel.carried(paint, *road.metre(k, t["along"]))
         paint = without(road, k, paint, hand.get("no", []))
         for h in hand.get("paint", []):
             if h["stretch"] == k + 1:
@@ -322,8 +357,6 @@ def make(way, name, only=None):
         print(f"written down by the readers of two roads, and taken once: {twice}")
     out["planted"], out["arrows"] = hand.get("trees", []), hand.get("arrow", [])
     out["pavement"] = [q | {"along": [float(v) for v in road.metre(q["stretch"] - 1, q["along"])]} for q in hand.get("pavement", [])]
-    points = np.load(road.folder / "points.npz")
-    points = {k: points[k] for k in ("x", "y", "z", "kind")}
     here = along.ground(road.folder)
     rim = lambda k, m: (on(out["stretches"][k]["left"], m), on(out["stretches"][k]["right"], m))
     decks = [(one, over.own(road, one, rim)) for one in over.find(road, points, here)]
@@ -331,6 +364,11 @@ def make(way, name, only=None):
     if mine:
         print(f"decks over the road that are the road's own bridge, and not built twice: {len(mine)}")
     out["overs"] = [one | {"piers": over.piers(road, one, rim)} for one, share in decks if share <= 0.25]
+    through = [(t["stretch"] - 1, *road.metre(t["stretch"] - 1, t["along"])) for t in tunnels]
+    lid = [one for one in out["overs"] if any(crosses(road, one, *t) for t in through)]
+    if lid:
+        print(f"decks that are a tunnel's lid, and no bridges of their own: {len(lid)}")
+    out["overs"] = [one for one in out["overs"] if not any(one is q for q in lid)]
     out["pillars"] = []
     for q in hand.get("over", []):
         c = road.at(q["stretch"] - 1, q["at"][0], q["at"][1])[:2]

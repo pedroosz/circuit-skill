@@ -21,7 +21,7 @@ import raster
 from limits import MOST, why_not
 from ground import Grid
 from raster import get
-from shape import meets
+from shape import meetings, meets
 
 OVERPASS = "https://overpass-api.de/api/interpreter"
 MOST_POINTS = 60_000_000  # about 1.6 GB of memory
@@ -206,6 +206,13 @@ def ask_map(recipe, place, folder):
         if t.get("highway") == "raceway" and len(w.get("geometry", [])) > 1 and t.get("sport") not in NOT_CARS:
             ways.append(([(p["lat"], p["lon"]) for p in w["geometry"]], t))
     return ways
+
+
+def on_two_levels(ways, place, lap, near=6.0):
+    """Does the open map say, at every place where this lap comes back to itself, that one of the two pieces is on a bridge, in a tunnel or in another layer?"""
+    fine = np.stack([np.interp(np.arange(0, length(lap)), np.r_[0, np.cumsum(np.hypot(*np.diff(lap, axis=0).T))], lap[:, k]) for k in (0, 1)], 1)
+    layers = [(place.line(g), str(t.get("layer", 1 if t.get("bridge", "no") != "no" else -1 if t.get("tunnel", "no") != "no" else 0))) for g, t in ways]
+    return all(len({level for q, level in layers if aside(fine[i], q) < near}) > 1 for i, *_ in meetings(fine))
 
 
 NOT_CARS = {"bmx", "cycling", "horse_racing", "running", "drag_racing", "dog_racing", "motocross", "equestrian", "athletics", "rc_car", "toy", "model_aerodrome"}
@@ -446,7 +453,10 @@ def fetch(recipe, folder):
     fine = np.stack([np.interp(np.arange(0, length(lap)), np.r_[0, np.cumsum(np.hypot(*np.diff(lap, axis=0).T))], lap[:, k]) for k in (0, 1)], 1)
     if (at := meets(fine)) is not None:
         lon, lat = place.to_degrees.transform(*fine[at[0]])
-        raise SystemExit(f"this lap crosses itself near {lat:.5f}, {lon:.5f}: the ground has one height at each place, so a road cannot lie over itself or cross itself")
+        words = f"this lap crosses itself near {lat:.5f}, {lon:.5f}"
+        if not MOST["levels"]:
+            raise SystemExit(words + ": what this is made for has one height at each place, so a road cannot lie over itself or cross itself")
+        print(f"  {words}. If one piece goes over the other, that is right: `trace` says at which metres, and [[bridge]] in the recipe which of them is on a bridge (references/levels.md). At one height it cannot be built")
     close, land = recipe.get("close_m", 90), recipe.get("land_m", 700)
     step = [a + (b - a) * t for a, b in zip(lap[:-1], lap[1:]) for t in np.arange(0, 1, 10 / max(10, np.hypot(*(b - a))))]
     near = np.array(step) if pit is None else np.r_[step, pit]

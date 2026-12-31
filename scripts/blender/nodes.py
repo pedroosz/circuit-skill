@@ -341,6 +341,8 @@ def streets():
     m = b.only(m, b.both(b.down(ground, b.pos())[0], b.no(b.down(b.thing(g["Road Pressed Flat"]), b.pos())[0])))
     p = b.pos()
     m = b.move(m, b.flat(p, b.add(b.on_ground(ground, p, b.thing(g["Sheets Below"])), g["Lift"])))
+    # Beside a wall or a tunnel's mouth one edge may lie below and the other one on top: no street climbs that.
+    m = b.only(m, b.gt(b.math("ABSOLUTE", b.z(b.do("GeometryNodeInputNormal", {}))), 0.6), "FACE")
     return b.end(b.paint(m, g["Material"]), True)
 
 def marks():

@@ -19,6 +19,9 @@ import json
 import numpy as np
 from scipy.spatial import cKDTree
 
+import beside
+import crossings
+import levels
 import strips
 import things
 from fixes import told
@@ -102,10 +105,13 @@ def parsed(recipe, folder):
     jump = np.abs(np.roll(wide, -10) - wide) > 2.5
     for a, b in runs(jump | np.roll(jump, 5)):
         bad.append(say("width", f"{a} to {b} m: it goes from {wide[(a - 5) % n]:.1f} to {wide[(b + 15) % n]:.1f} m at once", along=(a, b)))
+    entries = levels.said(recipe)
+    zone, tunnels = levels.crossing_zone(levels.meetings(way.c), n), levels.marks(entries, n, t["lap_m"]) == levels.TUNNEL
     # Nothing lies or stands across the road.
     for w in t["walls"]:
         q = dense(w["points"], 0.5)
         i, _, off = way.place(q)
+        off = np.where(zone[i], 0, off)  # over or under the lap it may stand beside another piece of it
         if (off < -0.3).any():
             k = i[off < -0.3]
             bad.append(say("across", f"a {w['kind']} stands on the road at {int(k.min())} to {int(k.max())} m", along=(int(k.min()), int(k.max()))))
@@ -119,10 +125,20 @@ def parsed(recipe, folder):
             continue
         i, _, off = way.place(dense(np.r_[q, q[:1]], 0.5))
         half = np.minimum(way.l, way.r)[i]
+        off = np.where(zone[i] | tunnels[i], 0, off)
         if (off < np.maximum(-0.6 * half, -3)).any():
             k = i[off < np.maximum(-0.6 * half, -3)]
             bad.append(say("across", f"{a.get('kind', 'a house')} {a.get('name', '')} lies over the road at {int(np.median(k))} m", along=(int(k.min()), int(k.max()))))
     bad += pit(recipe, t, way)
+    # What passes over the lap or under it, and what of the lap itself is a bridge or a tunnel: each is written down, or somebody has looked and says that there is nothing.
+    if rows := t.get("crossings"):
+        crossings.told(rows, levels.entered(entries))
+        for r in rows:
+            a, b = int(r["from"]), int(r["to"])
+            here = way.c[(a + b) // 2 % n]
+            known_ = r["said"] or r["small"] or r["is"] == "below" or any(beside.inside(np.asarray(q, float), here[None])[0] for q in recipe.get("under_bridges", []))
+            if not known_ and (r["is"] != "level" or r["itself"]):
+                bad.append(say("crossing", f"{a} to {b} m: {crossings.WORDS[r['is']]} ({'; '.join(r['map'] + r['laser'])}). Look at its picture, `crossings`, and write [[{'bridge' if r['is'] == 'level' else r['is']}]] or [[nothing]]", along=(a, b)))
     walls = np.vstack([dense(w["points"], 1.0) for w in t["walls"]] or [np.full((1, 2), 1e9)])
     # Barriers: along every metre, on both sides, one is seen or somebody has said that there is none.
     for side, sign in (("left", -1), ("right", 1)):
@@ -131,6 +147,7 @@ def parsed(recipe, folder):
             i, s, off = way.place(dense(w["points"], 2.0))
             for k in i[(s == sign) & (off < FAR)]:
                 there[np.arange(k - 4, k + 5) % n] = True
+        there |= levels.marks(entries, n, t["lap_m"]) == levels.TUNNEL  # it has walls of its own
         there |= straight_out(way, walls, sign, ~there)
         for r in things.read(recipe).get("barrier", []):
             if r["side"] == side and r.get("kind") == "none":

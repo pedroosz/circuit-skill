@@ -58,9 +58,10 @@ it changes the work.
 
 1. `look` writes `sheets/` (enlarged pieces with a grid in metres) and `strips/` (the photo pulled straight, 300 m of the lap a picture). Go through all of them, the whole lap, both sides.
 2. The road's edges first: where the drawn line lies beside the white one, an `[[edge]]`, then `trace` again. Everything beside the road is counted from its edge, so the road has to be right before the rest is read.
-3. Then `recipes/ID.strips.toml`: pit lane, run-off, gravel, paint, barriers, kerbs, each as `[metre of the lap, metres past the edge]`. `references/corrections.md`, "Read off the strips".
-4. `look` again draws it all over the photo. Compare, put right, until it lies on what one sees.
-5. `look` also makes `look.html`, a page for the person: it takes them through the doubtful places one by one and lets them correct by mouse. Give them its path when your own reading is done. What they save goes beside the recipe as `recipes/ID.fix.json` and counts over everything else: never write over it. Add to its lists only what they ask for. `references/corrections.md`, "The page".
+3. **Bridges and tunnels** next, before anything that stands beside the road: `circuit.py crossings` lists all that passes over the lap and under it, and draws each. Where two signs agree it writes the entry by itself (`auto`); look at every picture with a `?` and write its entry, starting from the one it proposes; `trace` again. `references/levels.md`.
+4. Then `recipes/ID.strips.toml`: pit lane, run-off, gravel, paint, barriers, kerbs, each as `[metre of the lap, metres past the edge]`. `references/corrections.md`, "Read off the strips".
+5. `look` again draws it all over the photo. Compare, put right, until it lies on what one sees.
+6. `look` also makes `look.html`, a page for the person: it takes them through the doubtful places one by one and lets them correct by mouse. Give them its path when your own reading is done. What they save goes beside the recipe as `recipes/ID.fix.json` and counts over everything else: never write over it. Add to its lists only what they ask for. `references/corrections.md`, "The page".
 
 **The pit lane** is read off by itself, slowly: where it leaves the road, where it comes back, the line between it and the track, the pit wall, the garages' front. It is the place where most things lie close together.
 
@@ -97,7 +98,7 @@ says the rest. It is made anew each time: changes by hand belong into a copy, or
 **A long road,** more than some 20 km, is not one map. `scripts/way.py` cuts it into tiles with one line, one flat map and measured cuts between them, and keeps a board of who works at which: `references/long.md`.
 It gathers, cuts, measures the cuts, draws each tile's road after its own paint, and lays a tile out as a live Blender file. The steps above want a closed lap; a tile goes by `references/long-tile.md` alone; `references/long-entries.md` has every entry of its list, `references/long-recipe.md` every key of the road's recipe.
 
-**Several levels:** the ground has one height at each place, so a lap that crosses itself or runs through tunnels is refused. Such a one has to be modelled in Blender from the open data.
+**Several levels:** the lap may cross itself on a bridge, run through tunnels and pass below streets: `references/levels.md`. Two pieces that meet at one height cannot be built, nor can anything of the kind over the start line.
 
 ## Before it is handed over
 

@@ -51,7 +51,7 @@ why = "seen in the photo at 1240, its shadow from above"
 | [`[[row]]`](#row-small-things-at-even-steps) | Small things at even steps |
 | [`[[ground]]`](#ground-ground-of-another-kind) | Ground of another kind |
 | [`[[paint]]`, `[[arrow]]`](#paint-and-arrow) | Lines and arrows on the road |
-| [`[[bridge]]`, `[[over]]`](#bridge-and-over) | Bridges under and over the road |
+| [`[[bridge]]`, `[[over]]`, `[[tunnel]]`, `[[nothing]]`](#bridge-over-tunnel-nothing) | Bridges under and over the road, tunnels |
 | [`[[trees]]`](#trees-woods-and-planted-rows) | Woods and planted rows |
 | [`[[no]]`](#no-what-is-not-there) | What the program saw but is not there |
 
@@ -158,28 +158,20 @@ A slip road, a way to a telephone and a yard are `[[ground]]` of asphalt.
 | `turn` | Where its lane leaves the road's line |
 | `long_m` | Its length |
 
-### bridge and over
+### bridge, over, tunnel, nothing
 
-`[[bridge]]` is where our road has no ground of its own.
+First run `way.py crossings WAY TILE`. It lists every place where one of these is needed, with a picture. The sure ones it writes down by itself, in `TILE.crossings.toml`; you write only what begins with `?`. [Bridges and tunnels](levels.md) explains the pictures and has every key.
 
-| Key | What it does |
-|---|---|
-| `along` | From where to where |
-| `caps` | How far the deck reaches past the asphalt, left and right |
-| `under` | In words: what goes through below |
-| `piers` | `[metre, ...]`: a pillar at each of these metres of the road and nowhere else. `[]` for a bridge without pillars. If left out, one stands every 32 m |
-| `why` | What you see |
+| Entry | Use it where | What it needs |
+|---|---|---|
+| `[[bridge]]` | Our road has no ground of its own | `along` |
+| `[[over]]` | A bridge goes over our road | `at`, `opening` |
+| `[[tunnel]]` | Our road goes through a hill, or under a square or tracks | `along` |
+| `[[nothing]]` | The list names something, and there is nothing to build | `along`, `why` |
 
-`[[over]]` is a bridge over our road.
+`opening` is `[from, to]`: between which metres to the right of the line it stands open. If the bridge spans both carriageways, it goes over both.
 
-| Key | What it does |
-|---|---|
-| `at` | The place under its middle |
-| `opening` | `[from, to]`: between which metres to the right of the line it stands open. Over both roads, if it spans both |
-| `piers` | `[metre to the right, ...]`: where it has pillars in between |
-| `why` | What you see |
-
-The deck comes from the laser's points, with its railings and end walls. Do not enter those.
+Railings and end walls of an `[[over]]` are made with it. Do not enter those.
 
 ### trees: woods and planted rows
 

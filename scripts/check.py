@@ -164,7 +164,11 @@ def check(recipe, folder, place, stretch=None):
     seen = crown_seen(i, v, off - crown * crown_shape(v, line[i, 4]), line[:, 4])
     print(f"  crown: {crown:.4f} on the map, {fall(crown)} down at 2.5 m from the middle of a level road; " + (
         f"the laser shows {np.median(seen):.4f}, {fall(np.median(seen))}, on {10 * len(seen)} m of the lap, the middle half {fall(np.percentile(seen, 25))} to {fall(np.percentile(seen, 75))}" if len(seen) > 4 else "too little of the lap is level enough to measure it"))
-    high_land = humps(line, p, land_of(place))
+    import levels
+
+    off = levels.of_line(place, line) != levels.GROUND  # at a bridge's ends and before a tunnel stand walls and banks
+    far = np.convolve(np.r_[off[-12:], off, off[:12]], np.ones(25), "valid") > 0
+    high_land = humps(line[~far], p, land_of(place))
     if len(high_land):
         print(f"  the land beside the road stands higher than the laser's lowest points, up to 6.5 m past the edge, at {len(high_land)} places; behind a wall that is no harm, in front of one a car drives up it: "
               + ", ".join(f"{int(s)} {o:+.0f} m ({h:.1f} m)" for s, o, h in high_land[np.argsort(-high_land[:, 2])][:8]))

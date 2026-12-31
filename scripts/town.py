@@ -46,7 +46,7 @@ def ask(place, folder, box):
         b = f"({lat[0]:.5f},{lon[0]:.5f},{lat[1]:.5f},{lon[1]:.5f})"
         print("asking OpenStreetMap for the neighbourhood")
         file.write_bytes(overpass(
-            f'(way[building]{b};way[highway]{b};way[amenity=parking]{b};node[natural=tree]{b};);out tags geom({lat[0]:.5f},{lon[0]:.5f},{lat[1]:.5f},{lon[1]:.5f});'
+            f'(way[building]{b};way[highway]{b};way[railway]{b};way[waterway]{b};way[amenity=parking]{b};node[natural=tree]{b};);out tags geom({lat[0]:.5f},{lon[0]:.5f},{lat[1]:.5f},{lon[1]:.5f});'
             # Lakes and woods as a whole: what the server cuts off at the box is no ring any more. `cut_off` does that here.
             f'(way[natural~"^(water|wood)$"]{b};way[landuse~"^(forest|basin|reservoir)$"]{b};);out tags geom;'
             f'(relation[natural~"^(water|wood)$"]{b};relation[landuse=forest]{b};);out body geom;'))

@@ -9,6 +9,7 @@
     way.py fetch  WAY TILE       everything that one tile is made of, into its own folder, with a page that says what is to do
     way.py road   WAY TILE       the tile's road, drawn after its own painted lines from cut to cut: road.csv, and pictures to look at
     way.py along  WAY TILE       photo and laser pulled straight along that road, with the rails, walls and rims the program finds
+    way.py crossings WAY TILE    every bridge, tunnel and way below that road, by the map and by the laser, with a picture of each; writes down the sure ones by itself, WAY.tiles/TILE.crossings.toml
     way.py desk   WAY TILE       the tile in pieces for readers, a folder with task and pictures for each; --take brings home what they wrote
     way.py stock  WAY TILE       that and what a reader wrote in WAY.tiles/TILE.toml as one list, drawn back over the pictures
     way.py models WAY            the models of WAY.models that only this road has, each beside its photographs
@@ -607,7 +608,7 @@ def board(way, tile=None, who=None, what="take", say=""):
 
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("what", choices=["gather", "split", "seams", "look", "map", "fetch", "road", "along", "desk", "like", "stock", "models", "blend", "whole", "photos", "beside", "board", "take", "leave", "done", "check"])
+    a.add_argument("what", choices=["gather", "split", "seams", "look", "map", "fetch", "road", "along", "crossings", "desk", "like", "stock", "models", "blend", "whole", "photos", "beside", "board", "take", "leave", "done", "check"])
     a.add_argument("way")
     a.add_argument("tile", nargs="?")
     a.add_argument("--who", help="take, leave, done: the name of the one who works at it")
@@ -626,7 +627,7 @@ def main():
     a = a.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
     way = Way(a.way, a.work)
-    if a.what in ("fetch", "road", "along", "desk", "like", "stock", "blend", "photos", "beside", "take", "leave", "done") and not a.tile:
+    if a.what in ("fetch", "road", "along", "crossings", "desk", "like", "stock", "blend", "photos", "beside", "take", "leave", "done") and not a.tile:
         raise SystemExit(f"{a.what} wants a tile")
     if a.what == "gather":
         gather(way)
@@ -656,6 +657,9 @@ def main():
     elif a.what == "along":
         import along
         along.pictures(way, a.tile)
+    elif a.what == "crossings":
+        import crossings
+        crossings.make(way, a.tile)
     elif a.what == "desk":
         import desk
         desk.take(way, a.tile) if a.take else desk.lay(way, a.tile, a.long)

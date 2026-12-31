@@ -13,7 +13,7 @@ import ground
 import sources
 from beside import inside
 import raster
-from limits import why_not
+from limits import MOST, why_not
 from raster import get
 from road import even
 from shape import crosses, meets
@@ -117,7 +117,7 @@ def new(name, at, called, work, recipes):
     for l in found:
         long, wide = sources.length(l), np.ptp(l, axis=0).max()
         why.append(why_not(long, wide) or (
-                   "crosses itself, which these tools cannot make" if crosses(l[:-1]) or meets(even(l[:-1])) else ""))
+                   "crosses itself at one height, which these tools cannot make" if (crosses(l[:-1]) or meets(even(l[:-1]))) and not (MOST["levels"] and sources.on_two_levels(ways, place, l)) else ""))
     fits = [k for k in range(len(found)) if not why[k]]
     if not fits:
         for k in range(len(found)):

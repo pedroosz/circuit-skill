@@ -12,6 +12,7 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 import beside
+import levels
 import pieces
 from blender import steps
 from check import as_driven, crown_of, crown_shape, nodes_of
@@ -110,12 +111,14 @@ def ways(names, kinds):
     return ". " + "; ".join(says[k] for k in says if k in {kinds.get(n) for n in names})
 
 
-def over_the_lap(edges, line):
+def over_the_lap(edges, line, lies=None):
     """No wall and no bank goes across the lap: where one does, the source has the deck of a bridge there, or the way below one. A sentence for each such place, with the outline
-    that takes it away. `line`: the lap, east and north first."""
-    from shapely import LineString, MultiPoint, Polygon
+    that takes it away. `line`: the lap, east and north first; `lies`: where it lies on the ground: the way below a bridge of its own has its banks there, and a tunnel its mouths."""
+    from shapely import LineString, MultiLineString, MultiPoint, Polygon
 
-    lap, found = LineString(np.vstack([line[:, :2], line[:1, :2]])), []
+    n, found = len(line), []
+    ok = np.ones(n, bool) if lies is None else np.convolve(np.r_[lies[-4:], lies, lies[:4]], np.ones(9), "valid") > 8.5
+    lap = MultiLineString([line[[i, (i + 1) % n], :2].tolist() for i in range(n) if ok[i] and ok[(i + 1) % n]])
     for one in edges:
         q = LineString(one["line"])
         # Where the squares end it may run a little beyond its last point.
@@ -190,6 +193,10 @@ def level(recipe, folder, place):
     k = np.r_[k, k[0] + len(line)] + len(line) * (np.r_[k, k[0] + len(line)] < k[0])
     paved, built = shapes(place, line, right, lambda v: np.interp(v % len(nodes[0]), np.arange(len(k)), k))
     kinds = {name: kind for name, _, kind in paved}
+    # What is on a deck or in a tunnel does not lie on the ground, and the ground need not follow it.
+    lies = levels.of_line(place, line) == levels.GROUND
+    whole_line, line, right = line, line[lies], right[lies]
+    road = cKDTree(line[:, :2])
     note = folder / "stands.json"  # what `write` dug its earth away for
     # Under a bridge the source has its deck, or what is left of it, and what was rebuilt it does not know: `write` laid the ground anew there.
     built += [np.asarray(q, float) for q in recipe.get("under_bridges", []) + recipe.get("rebuilt", [])]
@@ -318,7 +325,7 @@ def level(recipe, folder, place):
         told(f"paved and steeper than {100 * climb:.0f} %, twice the lap's own climbs: a ramp somebody drives on, or a bank? The photo says it", places(p[of], 100 * fall[of], name), ".0f")
 
     # Whether anything is paved beside it or not: no step goes across the lap.
-    across = over_the_lap(in_ground["steps"], line)
+    across = over_the_lap(in_ground["steps"], whole_line, lies)
     for q in across:
         print(q)
     bad += len(across)

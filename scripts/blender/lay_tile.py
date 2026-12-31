@@ -24,6 +24,7 @@ import nodes as G  # noqa: E402
 import tile_nodes as T  # noqa: E402
 from graph import set_input  # noqa: E402
 from parts import collection, guide, material, put, shown  # noqa: E402
+from raised import Raised  # noqa: E402
 
 
 def say(*a):
@@ -41,10 +42,10 @@ SP = collection("00_Guides")
 GUIDE = {n: collection("Guides: " + n, SP) for n in ("paint", "walls", "streets")}
 ROADS, LAND, HELP = collection("01_Road"), collection("02_Land"), collection("Helpers (never drawn)")
 PAINT, WALLS, THINGS, BRIDGES = collection("03_Paint"), collection("04_Rails_and_Walls"), collection("05_Signs_Gantries_Things"), collection("06_Bridges")
-UNDERS, OVERS = collection("Bridges under the road", BRIDGES), collection("Bridges over the road", BRIDGES)
+UNDERS, OVERS, TUBES = collection("Bridges under the road", BRIDGES), collection("Bridges over the road", BRIDGES), collection("Tunnels", BRIDGES)
 PLANTS, STREETS, HOUSES = collection("07_Trees"), collection("08_Streets"), collection("09_Houses")
 VIEW, MODELS = collection("10_Cameras_and_Sun"), collection("11_Models (hidden)")
-FLOOR = collection("Road on the ground", HELP)
+FLOOR, INSIDE = collection("Road on the ground", HELP), collection("Road in tunnels", HELP)
 FAR = collection("Far land, no part of the tile", LAND)
 BESIDE = collection("Land round the tile, others make it", LAND)
 GROUNDS = collection("Ground of another kind", LAND)
@@ -81,14 +82,17 @@ looks.concrete(material("concrete"))
 
 # ---------- the road: one guide for each stretch
 ROAD, FLATTEN, STREET, BARRIER, PLANT, TOGETHER = G.road(material), G.asphalt(), G.streets(), G.barrier(material("barrier_rail")), G.plants(), G.together()
-GROUND_ROAD = T.on_the_ground()
+GROUND_ROAD, TUBE_ROAD = T.on_the_ground(), T.in_the_tunnels()
 guides, surfaces = [], []
 for k in range(TOLD["roads"]):
     r = D[f"road_{k}"]
     one = np.ones(len(r), np.float32)
     s = guide(f"Road_{k + 1}_Line", r[:, :3], False, SP, bank_deg=r[:, 3], width_left=r[:, 4], width_right=r[:, 5], bridge=r[:, 6], tone=r[:, 7], concrete=r[:, 8], crown=0 * one, verge_left=r[:, 9] - 0.4, verge_right=r[:, 10] - 0.4, verge_lift_left=r[:, 11], verge_lift_right=r[:, 12], kerb_left=0 * one, kerb_right=0 * one)
+    s.data.attributes.new("tube", "FLOAT", "POINT").data.foreach_set("value", D[f"road_{k}_tube"].astype(np.float32))
     o = shown(f"Road_{k + 1}", ROADS, ROAD, "Road", Spline=s, Verge_Material=material("verge"), Edge_White_Lines=False, Kerb_Width=0.4, Smooth_Bank=0, Segment_Length=2.0)
     shown(f"Road_{k + 1}_On_The_Ground", FLOOR, GROUND_ROAD, "On the ground", Road_Surface=o)
+    if D[f"road_{k}_tube"].any():
+        shown(f"Road_{k + 1}_In_Tunnels", INSIDE, TUBE_ROAD, "In tunnels", Road_Surface=o)
     guides.append(s)
     surfaces.append(o)
 say("road:", ", ".join(f"{len(D[f'road_{k}'])} control points" for k in range(TOLD["roads"])))
@@ -124,7 +128,7 @@ def land_mesh(name, faces, coll):
     put(o, Road_Surfaces=FLOOR)
     under = o.modifiers.new("Free_Under_Bridges", "NODES")
     under.node_group = FREE
-    set_input(under, "Roads", ROADS)
+    set_input(under, "Roads", FLOOR)
     o.hide_select = True
     return o
 
@@ -158,14 +162,18 @@ if "far_points" in D:
     FAR.objects.link(o)
     o.hide_select = True
 
-# ---------- bridges
-DECK, PILLARS = T.deck(material("concrete")), T.pillars(material("concrete"))
-spans = []
-for i, w in enumerate(TOLD["bridges"]):
-    spans.append(host(f"Bridge_{i + 1:02d}", UNDERS, DECK, Spline=guides[w["stretch"] - 1], From=w["along"][0], To=w["along"][1], Cap_Left=w["caps"][0], Cap_Right=w["caps"][1], Thickness=w["deep"]))
+# ---------- bridges and tunnels
+raised = Raised(TOLD, host, lambda k: guides[k - 1], lambda k, along: along, ROAD, SP)
+spans = raised.bridges(UNDERS)
+raised.tunnels(TUBES)
+if TOLD["tunnels"]:
+    say(f"tunnels: {len(TOLD['tunnels'])}")
 
 # What stands on something asks one of these: the ground with road and bridges, or the ground alone with what of the road lies on it.
 whole = host("Helper_Ground_Whole", HELP, TOGETHER, Terrain=land, Road_Surfaces=BESIDE) if beyond else land  # woods and streets do not end where another tile's land begins
+if TOLD["tunnels"]:  # a lid that comes out of the ground is ground for what stands on it
+    whole = host("Helper_Ground_And_Lids", HELP, TOGETHER, Terrain=whole, Road_Surfaces=TUBES)
+inside = host("Helper_Road_In_Tunnels", HELP, TOGETHER, Road_Surfaces=INSIDE) if TOLD["tunnels"] else None
 upper = host("Helper_Ground_And_Road", HELP, TOGETHER, Terrain=whole, Road_Surfaces=ROADS)
 if TOLD["bridges"]:
     decks = host("Helper_Ground_Road_Bridges", HELP, TOGETHER, Terrain=upper, Road_Surfaces=UNDERS)
@@ -198,7 +206,7 @@ def ground_of(k, over):
         return lower
     if k not in beneath:
         own = collection(f"Road {k + 1} and its bridges", HELP)
-        for o in [surfaces[k], *FLOOR.objects, *(o for o, w in zip(spans, TOLD["bridges"]) if w["stretch"] == k + 1)]:
+        for o in [surfaces[k], *FLOOR.objects, *(o for o, w in spans if w["stretch"] == k + 1)]:
             own.objects.link(o)
         beneath[k] = host(f"Helper_Ground_Below_The_Bridges_Over_Road_{k + 1}", HELP, TOGETHER, Terrain=whole, Road_Surfaces=own)
     return beneath[k]
@@ -221,55 +229,52 @@ floor_flat = host("Helper_All_Asphalt_Pressed_Flat", HELP, TOGETHER, Road_Surfac
 # ---------- bridges over the road: their street, slab and pillars
 looks.asphalt(material("street"), plain=True)
 looks.asphalt(material("street_pale"), plain=True, colour=(0.42, 0.385, 0.33))
-def pillars(name, where, rows, ground):
-    """What a deck stands on: rows of [x, y, height of the deck, turn, width of the deck]."""
-    p = np.array(rows, float)
-    me = bpy.data.meshes.new("pillars")
-    me.from_pydata((p[:, :3] - (0, 0, 0.95)).tolist(), [], [])
-    me.attributes.new("turn", "FLOAT", "POINT").data.foreach_set("value", np.radians(p[:, 3]).astype(np.float32))
-    me.attributes.new("wide", "FLOAT", "POINT").data.foreach_set("value", (p[:, 4] - 3.4).astype(np.float32))
-    host(name, where, PILLARS, me, Ground=ground)
-
-
-if TOLD.get("pillars"):
-    pillars("Bridge_Pillars", UNDERS, TOLD["pillars"], lower)
-for i, one in enumerate(TOLD["overs"]):
-    q = np.array(one["line"])
-    n, half = np.ones(len(q), np.float32), one["wide"] / 2
-    s = guide(f"Over_{i + 1:02d}_Line", q, False, SP, bank_deg=0 * n, width_left=n * (half - 1.5), width_right=n * (half - 1.5), crown=n * 0.015, verge_left=n * 0.25, verge_right=n * 0.25, kerb_left=0 * n, kerb_right=0 * n)
-    shown(f"Over_{i + 1:02d}_Street", OVERS, ROAD, "Road", Spline=s, Road_Material=material("street"), Verge_Material=material("concrete"), Edge_White_Lines=False, Kerb_Width=0.4, Segment_Length=3.0)
-    host(f"Over_{i + 1:02d}_Slab", OVERS, DECK, Spline=s, From=0.0, To=float(np.linalg.norm(np.diff(q, axis=0), axis=1).sum()) - 0.01, Cap_Left=1.5, Cap_Right=1.5, Cap_Height=0.15, Thickness=1.0, End_Walls=one["walls"])
-    if one["piers"]:
-        pillars(f"Over_{i + 1:02d}_Pillars", OVERS, [[*p, one["wide"]] for p in one["piers"]], upper)
-    for side, line in zip(("Left", "Right"), one["rims"]):
-        TOLD["walls"].append({"what": "bridge_parapet", "line": line, "stretch": 1, "on": "over", "faces": "away" if side == "Left" else "road"})
+if TOLD["pillars"]:
+    raised.pillars("Bridge_Pillars", UNDERS, TOLD["pillars"], lower)
+for _, line, side in raised.overs(OVERS, upper):
+    TOLD["walls"].append({"what": "bridge_parapet", "line": line, "stretch": 1, "on": "over", "faces": "away" if side == "Left" else "road"})
 if TOLD["overs"]:
     say(f"bridges over the road: {len(TOLD['overs'])}")
 
 # ---------- paint
+def in_a_tunnel(points):
+    """Which places, given with their heights, lie on the road of a tunnel."""
+    p, out = np.asarray(points, float), np.zeros(len(points), bool)
+    for j in range(TOLD["roads"]):
+        t = D[f"road_{j}_tube"] > 0.5
+        for a, b in zip(*(np.flatnonzero(np.diff(np.r_[0, t.astype(int), 0]))[i::2] for i in (0, 1))) if t.any() else ():
+            q = close(D[f"road_{j}"][a:b, :3])
+            wide = D[f"road_{j}"][a:b, 4:6].max() + 1
+            for i in range(0, len(p), 500):
+                d = np.hypot(p[i : i + 500, None, 0] - q[None, :, 0], p[i : i + 500, None, 1] - q[None, :, 1])
+                d[:, [0, -1]] += wide - 0.3  # beyond its mouths it is none
+                out[i : i + 500] |= ((d < wide) & (np.abs(p[i : i + 500, 2:3] - q[None, :, 2]) < 1.5)).any(1)
+    return out
+
+
 def parted_strokes(points, count, wide):
-    """The strokes, and by themselves those pieces of them that lie below a bridge: (below, points, how many in each, widths)."""
-    below = under_a_deck(points, -1) > 0
+    """The strokes, and by themselves those pieces of them that lie below a bridge or in a tunnel: (where, points, how many in each, widths), where: 0 in the open, 1 below, 2 in a tunnel."""
+    below = np.where(in_a_tunnel(points), 2, under_a_deck(points, -1) > 0).astype(int)
     ends = np.r_[0, np.cumsum(count)].astype(int)
-    some = {False: [], True: []}
+    some = {0: [], 1: [], 2: []}
     for a, b in zip(ends, ends[1:]):
         low = below[a:b]
         if low.any() and not low.all():  # a piece goes on to the first place that is free again, and there the next one begins
-            low = low | np.r_[low[1:], False] | np.r_[False, low[:-1]]
-        cuts = [0, *(np.flatnonzero(np.diff(low.astype(int))) + 1), b - a]
+            low = np.maximum.reduce([low, np.r_[low[1:], 0], np.r_[0, low[:-1]]])
+        cuts = [0, *(np.flatnonzero(np.diff(low)) + 1), b - a]
         for i, j in zip(cuts, cuts[1:]):
             q = np.arange(a + i, a + min(j + 1, b - a))
             if len(q) > 1:
-                some[bool(low[i])].append(q)
+                some[int(low[i])].append(q)
     return [(k, points[np.concatenate(v)], np.array([len(q) for q in v]), wide[np.concatenate(v)]) for k, v in some.items() if v]
 
 
 LINES = T.paint_lines(material("road_line"))
 for i, c in enumerate(TOLD["paints"]):
     for below, q, n, wide in parted_strokes(D[f"paint_{c}"], D[f"paint_{c}_count"], D[f"paint_{c}_wide"]):
-        name = "Paint_Below_" + c if below else "Paint_" + c
+        name = ("Paint_", "Paint_Below_", "Paint_In_Tunnels_")[below] + c
         s = curves(name + "_Strokes", q, n, wide, GUIDE["paint"])
-        host(name, PAINT, LINES, Strokes=s, Roads=FLOOR if below else ROADS, Lift=0.003 if c == "seam" else 0.006, Material=material({"white": "road_line", "seam": "patch"}.get(c, "road_line_" + c)))
+        host(name, PAINT, LINES, Strokes=s, Roads=(ROADS, FLOOR, INSIDE)[below], Lift=0.003 if c == "seam" else 0.006, Material=material({"white": "road_line", "seam": "patch"}.get(c, "road_line_" + c)))
     say(f"paint, {c}: {len(D[f'paint_{c}_count'])} strokes")
 
 # ---------- ground of another kind beside the road
@@ -362,7 +367,7 @@ for i, w in enumerate(TOLD["walls"]):
     s = guide(f"Wall_{i + 1:02d}_{name}_Line", w["line"], False, GUIDE["walls"], **({"lift": w["lift"]} if "lift" in w else {}))
     k = w["stretch"] - 1
     over = under_a_deck(close(w["line"]), k).max()
-    stands_on = top if w.get("on") == "over" else ground_of(k, over) if over else decks
+    stands_on = inside if w.get("in") else top if w.get("on") == "over" else ground_of(k, over) if over else decks
     long = float(best.get("repeat_m") or 0) or float(tall(name)[1][0] - tall(name)[0][0])
     o = host(f"Wall_{i + 1:02d}_{name}", WALLS, BARRIER, Barrier_Spline=s, Ground_Target=stands_on, Show_Box=False, Piece=best, Piece_In_The_Viewport=middle, Piece_Length=long, Road_Pressed_Flat=pressed[k], Even_Height=2,
              Segment_Length=4.0, Turn_Round=w.get("faces") == "away", Set_Back=float(best.get("front_m") or 0), Piece_Height=high)
@@ -421,12 +426,12 @@ for name, some in sorted(rows.items()):
         elif "high_m" in t:
             size[i] = t["high_m"] / max(hi[2], 1e-3)
     off = away([t["at"] for t in some], 150)
-    low = [(t["stretch"], int(under_a_deck([t["at"]], t["stretch"] - 1)[0])) if "stretch" in t else (0, 0) for t in some]
+    low = [(t["stretch"], 3) if t.get("in") else (t["stretch"], int(under_a_deck([t["at"]], t["stretch"] - 1)[0])) if "stretch" in t else (0, 0) for t in some]
     low = [(k, over) if over else (0, 0) for k, over in low]
     for far_off, (k, over) in sorted(set(zip(off.tolist(), low))):
         on = np.array([i for i in range(len(some)) if off[i] == far_off and low[i] == (k, over)])
-        o = planted("Things_" + name + ("_Far" if far_off else "") + (f"_Below_{k}" if k else ""), THINGS, name, [some[i]["at"] for i in on], turned([some[i]["turn"] for i in on], size[on]), [some[i].get("up_m", 0.0) for i in on],
-                    on=ground_of(k - 1, over) if k else None)
+        o = planted("Things_" + name + ("_Far" if far_off else "") + (f"_In_Tunnel_{k}" if over == 3 else f"_Below_{k}" if k else ""), THINGS, name, [some[i]["at"] for i in on], turned([some[i]["turn"] for i in on], size[on]), [some[i].get("up_m", 0.0) for i in on],
+                    on=inside if over == 3 else ground_of(k - 1, over) if k else None)
         put(o, Lie_On_The_Ground=bool(hi[2] < 0.12))
         if far_off:
             put(o, Best=keepsake(name)[1])
